@@ -14,8 +14,8 @@
   --stage-1: #2d1c57;
   --stage-2: #1c1038;
   --on-dark-muted: #cfc6e6;
-  --font-body: var(--font-inter), Inter, system-ui, sans-serif;
-  --font-display: var(--font-barlow), "Barlow Condensed", Inter, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Inter", sans-serif;
 }
 
 html {

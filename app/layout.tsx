@@ -1,25 +1,23 @@
 import type { Metadata } from "next";
-import { Inter, Barlow_Condensed } from "next/font/google";
+// Self-hosted fonts (bundled from npm) — no Google Fonts fetch at build time.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
+import "@fontsource/barlow-condensed/600.css";
+import "@fontsource/barlow-condensed/800-italic.css";
 import { AppHeader } from "@/components/AppHeader";
 import "./globals.css";
-
-const inter = Inter({ variable: "--font-inter", subsets: ["latin"], weight: ["400", "500", "600", "700"] });
-const barlow = Barlow_Condensed({
-  variable: "--font-barlow",
-  subsets: ["latin"],
-  weight: ["600", "800"],
-  style: ["normal", "italic"],
-});
 
 export const metadata: Metadata = {
   title: { default: "MotionMirror", template: "%s · MotionMirror" },
   description:
-    "See yourself doing it before you do it. Preview reference movements on your own avatar, reconstruct your attempts from video, and compare the two.",
+    "Upload a video of your technique in any of 15 sports. An AI coach tells you whether it's accurate and what to fix, and your movement is rebuilt on your own avatar.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${barlow.variable}`}>
+    <html lang="en">
       <body>
         <AppHeader />
         {children}
