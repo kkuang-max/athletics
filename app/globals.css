@@ -404,7 +404,29 @@ input[type="range"] {
   background: var(--ink);
   color: #fff;
 }
+.bar-indeterminate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  border-radius: 5px;
+  background: var(--ink);
+  animation: bar-slide 1.4s ease-in-out infinite;
+}
+@keyframes bar-slide {
+  0% {
+    left: -35%;
+  }
+  100% {
+    left: 100%;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .bar-indeterminate {
+    left: 0;
+    width: 100%;
+    background: repeating-linear-gradient(90deg, var(--ink) 0 10px, transparent 10px 20px);
+  }
   * {
     transition: none !important;
     animation: none !important;

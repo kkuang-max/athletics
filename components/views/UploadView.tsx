@@ -38,8 +38,15 @@ export function UploadView() {
   const nextNumber = s.attempts.filter((a) => a.skillId === skillId).reduce((m, a) => Math.max(m, a.number), 0) + 1;
   const hand = s.avatar.hand;
 
-  const analyze = async (motion: Motion | undefined, frames: { t: number; dataUrl: string }[], confidence: number, issues: string[]) =>
-    requestAnalysis({
+  const analyze = async (
+    motion: Motion | undefined,
+    frames: { t: number; dataUrl: string }[],
+    confidence: number,
+    issues: string[],
+    signal: AbortSignal,
+  ) =>
+    requestAnalysis(
+      {
       sport: sport.name,
       skill: skillName,
       level: s.profile.experience,
@@ -48,7 +55,9 @@ export function UploadView() {
       frames,
       pose: motion ? poseSummary(motion, s.avatar, frames.map((f) => f.t), confidence, issues) : null,
       reference: motion && reference ? referenceSummary(motion, reference.motion, reference.name, s.avatar) : null,
-    });
+      },
+      signal,
+    );
 
   return (
     <main className="page" style={{ maxWidth: 1100 }}>
@@ -158,7 +167,12 @@ export function UploadView() {
               let confidence = 0;
               let issues: string[] = [];
               try {
-                const r = await extractMotion(ctx.url, { ...ctx, hand, implement: sport.implement === "racquet" ? "racquet" : undefined });
+                const r = await extractMotion(ctx.url, {
+                  ...ctx,
+                  onProgress: (p, stage) => ctx.onProgress(p * 0.65, stage),
+                  hand,
+                  implement: sport.implement === "racquet" ? "racquet" : undefined,
+                });
                 if (r.confidence < 0.5) {
                   // Probably tracking bystanders or noise; don't show or send it.
                   throw new FootageError("Body tracking was too unreliable on this clip to rebuild your movement in 3D.");
@@ -174,15 +188,16 @@ export function UploadView() {
                 setNote("Couldn't track your body in 3D — the AI coach will review the video frames instead.");
               }
               // 2. Stills for the AI coach
-              ctx.onProgress(1, "Capturing key frames");
+              ctx.onProgress(0.7, "Capturing key frames");
               const frames = await captureFrames(ctx.url, ctx.start, ctx.end, framesFor(ctx.end - ctx.start));
               // 3. AI feedback (saved even if it fails, so the attempt isn't lost)
-              ctx.onProgress(1, "AI coach is reviewing your technique");
+              ctx.onProgress(-1, "AI coach is reviewing your technique", "This usually takes 20–60 seconds. Keep this tab open.");
               let analysis;
               let analysisError: string | undefined;
               try {
-                analysis = await analyze(motion, frames, confidence, issues);
+                analysis = await analyze(motion, frames, confidence, issues, ctx.signal);
               } catch (e) {
+                if (ctx.signal.aborted) throw e; // user pressed Cancel
                 analysisError = (e as Error).message;
               }
               const a = actions.addAttempt({

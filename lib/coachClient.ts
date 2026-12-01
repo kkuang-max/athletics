@@ -37,13 +37,37 @@ export function referenceSummary(m: Motion, ref: Motion, refName: string, avatar
   return { name: refName, differences: keyPositionDiffs(m, ref, avatar).map((r) => ({ phase: r.phase, detail: r.diff?.detail ?? null })) };
 }
 
-export async function requestAnalysis(body: AnalyzeRequest): Promise<CoachAnalysis> {
-  const res = await fetch("/api/analyze", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.analysis) throw new Error(json.error || `AI coach request failed (${res.status}).`);
-  return json.analysis as CoachAnalysis;
+const CLIENT_TIMEOUT_MS = 150_000;
+
+export async function requestAnalysis(body: AnalyzeRequest, signal?: AbortSignal): Promise<CoachAnalysis> {
+  // Our own time limit, so a stalled request can't leave the page spinning forever.
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, CLIENT_TIMEOUT_MS);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort);
+  try {
+    const res = await fetch("/api/analyze", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.analysis) return json.analysis as CoachAnalysis;
+    if (json.error) throw new Error(json.error);
+    if (res.status === 504 || res.status === 524)
+      throw new Error("The AI coach ran out of time on the server. Try a shorter clip, or tap Get AI feedback to retry.");
+    if (res.status === 413) throw new Error("The clip's frames were too large to send. Trim the clip shorter and try again.");
+    throw new Error(`AI coach request failed (${res.status}).`);
+  } catch (e) {
+    if (timedOut) throw new Error("The AI coach took too long to respond. Open the attempt and tap Get AI feedback to retry.");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }

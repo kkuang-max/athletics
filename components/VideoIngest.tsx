@@ -11,7 +11,8 @@ export type ProcessContext = {
   start: number;
   end: number;
   signal: AbortSignal;
-  onProgress: (p: number, stage: string) => void;
+  /** p in 0..1, or a negative p for a stage with no measurable progress (shows a timer). */
+  onProgress: (p: number, stage: string, hint?: string) => void;
 };
 
 export const RECORDING_GUIDANCE = [
@@ -38,7 +39,17 @@ export function VideoIngest({
   const [url, setUrl] = useState<string | null>(null);
   const [videoDur, setVideoDur] = useState(0);
   const [range, setRange] = useState<[number, number]>([0, 0]);
-  const [progress, setProgress] = useState({ p: 0, stage: "" });
+  const [progress, setProgress] = useState<{ p: number; stage: string; hint?: string; since: number }>({ p: 0, stage: "", since: 0 });
+  const [timer, setTimer] = useState({ since: 0, secs: 0 });
+  const waiting = step === "processing" && progress.p < 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const since = progress.since;
+    const id = setInterval(() => setTimer({ since, secs: Math.floor((Date.now() - since) / 1000) }), 500);
+    return () => clearInterval(id);
+  }, [waiting, progress.since]);
+  // Seconds in the current waiting stage (0 until the first tick of a new stage).
+  const elapsed = timer.since === progress.since ? timer.secs : 0;
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const abort = useRef<AbortController | null>(null);
@@ -88,7 +99,11 @@ export function VideoIngest({
         start: range[0],
         end: range[1],
         signal: abort.current.signal,
-        onProgress: (p, stage) => setProgress({ p, stage }),
+        onProgress: (p, stage, hint) =>
+          setProgress((prev) => {
+            if (prev.stage === stage && prev.p === p) return prev;
+            return { p, stage, hint, since: prev.stage === stage ? prev.since : Date.now() };
+          }),
       });
     } catch (e) {
       if ((e as Error).name === "AbortError") {
@@ -283,11 +298,28 @@ export function VideoIngest({
           ) : (
             <div role="status" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ fontWeight: 600 }}>
-                {progress.stage || "Starting"}… {Math.round(progress.p * 100)}%
+                {progress.stage || "Starting"}…{" "}
+                {waiting ? (
+                  <span aria-hidden="true" className="e-n" style={{ fontSize: 18 }}>
+                    {elapsed}s
+                  </span>
+                ) : (
+                  `${Math.round(progress.p * 100)}%`
+                )}
               </div>
-              <div style={{ height: 10, borderRadius: 5, background: "var(--track)", overflow: "hidden" }}>
-                <div style={{ width: `${progress.p * 100}%`, height: "100%", background: "var(--ink)", transition: "width .2s" }} />
+              <div style={{ height: 10, borderRadius: 5, background: "var(--track)", overflow: "hidden", position: "relative" }}>
+                {waiting ? (
+                  <div className="bar-indeterminate" />
+                ) : (
+                  <div style={{ width: `${progress.p * 100}%`, height: "100%", background: "var(--ink)", transition: "width .2s" }} />
+                )}
               </div>
+              {waiting && progress.hint && (
+                <div style={{ fontSize: 13 }}>
+                  {progress.hint}
+                  {elapsed >= 75 ? " Still working — longer clips and busy times can take up to two minutes." : ""}
+                </div>
+              )}
               <div className="muted" style={{ fontSize: 12 }}>
                 Pose tracking runs on this device. Your video isn&apos;t uploaded or stored — only a few still frames and
                 the joint data are sent to the AI coach for feedback.
