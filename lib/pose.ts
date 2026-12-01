@@ -39,8 +39,11 @@ export type CapturedFrame = { t: number; dataUrl: string; thumb: string };
  * Grab `n` evenly spaced stills from the trimmed clip: a larger JPEG for the
  * AI coach (not stored) and a small thumbnail kept with the attempt.
  */
-/** Frames to send for a clip: about two per second, between 8 and 24. */
-export const framesFor = (seconds: number) => Math.max(8, Math.min(24, Math.round(seconds * 2)));
+/**
+ * Frames to send for a clip: every 0.25s for short clips, thinning out to
+ * every 0.5s by 12s, always between 8 and 24.
+ */
+export const framesFor = (seconds: number) => Math.max(8, Math.min(24, Math.ceil(seconds / 0.25)));
 
 /** Small evenly spaced thumbnails across the whole video, for the trim filmstrip. */
 export async function filmstrip(src: string, n: number): Promise<{ t: number; src: string }[]> {
