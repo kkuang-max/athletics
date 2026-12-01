@@ -234,8 +234,8 @@ export const actions = {
   updateAttempt(id: string, patch: Partial<Attempt>) {
     setState((s) => ({ ...s, attempts: s.attempts.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
   },
-  setFocus(focus: Focus | undefined) {
-    setState((s) => ({ ...s, profile: { ...s.profile, focus } }));
+  setFocus(focus: Omit<Focus, "setAt"> | undefined) {
+    setState((s) => ({ ...s, profile: { ...s.profile, focus: focus ? { ...focus, setAt: Date.now() } : undefined } }));
   },
   upsertSport(e: SportEntry) {
     setState((s) => ({

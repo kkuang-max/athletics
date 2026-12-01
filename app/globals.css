@@ -665,3 +665,17 @@ main ol:not([style*="list-style"]) {
 .step-ic.skipped {
   border-style: dashed;
 }
+.new-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 24px;
+  border-radius: 28px;
+  border: 2px dashed var(--line);
+  text-decoration: none;
+  color: var(--ink);
+}
+.new-card:hover {
+  border-color: var(--ink);
+  opacity: 1;
+}

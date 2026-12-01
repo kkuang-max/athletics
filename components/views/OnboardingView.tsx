@@ -4,9 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { actions, useStore } from "@/lib/store";
-import type { Avatar } from "@/lib/skeleton";
-import { AvatarEditor } from "@/components/AvatarEditor";
-import { SPORTS } from "@/lib/sports";
+import { SPORTS } from "@/lib/catalog";
+import { BodyCard } from "./ProfileView";
 import { Loading } from "./common";
 
 const EXPERIENCE = [
@@ -31,15 +30,16 @@ export function OnboardingView() {
   const [sport, setSport] = useState("tennis");
   const [exp, setExp] = useState("");
   const [goals, setGoals] = useState<string[]>([]);
-  const [avatar, setAvatar] = useState<Avatar | null>(null);
+  const [hand, setHand] = useState<"r" | "l" | null>(null);
   if (!s.hydrated) return <Loading />;
-  const av = avatar ?? s.avatar;
+  const theHand = hand ?? s.avatar.hand;
   const steps = ["Sport", "Experience", "Goals", "Avatar"];
   const canNext = [!!sport, !!exp, goals.length > 0, true][step];
 
   const finish = () => {
     actions.updateProfile({ onboarded: true, sport, experience: exp, goals });
-    actions.saveAvatar(av);
+    actions.saveAvatar({ ...s.avatar, hand: theHand });
+    actions.upsertSport({ id: sport, level: EXPERIENCE.find((e) => e.id === exp)?.label ?? "Recreational", hand: theHand });
     router.push("/");
   };
 
@@ -99,8 +99,8 @@ export function OnboardingView() {
                     {sp.name}
                   </div>
                   <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                    {sp.blurb}
-                    {sp.id === "tennis" ? " · 3D library" : ""}
+                    {sp.movements.length} movements
+                    {sp.movements.some((m) => m.libraryId) ? " · 3D models" : ""}
                   </div>
                 </button>
               ))}
@@ -157,11 +157,24 @@ export function OnboardingView() {
 
         {step === 3 && (
           <>
-            <h1 className="e-x h1">Build your avatar</h1>
+            <h1 className="e-x h1">Your body</h1>
             <p className="muted" style={{ margin: 0 }}>
-              A few measurements are enough. References are replayed on this body so you can see yourself doing it.
+              Technique models are scaled to your measurements. Height is enough to start; you can refine limb lengths now or later in Profile.
             </p>
-            <AvatarEditor value={av} onChange={setAvatar} />
+            <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend className="label" style={{ marginBottom: 8 }}>
+                Dominant hand
+              </legend>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button type="button" className="pill" aria-pressed={theHand === "r"} onClick={() => setHand("r")}>
+                  Right-handed
+                </button>
+                <button type="button" className="pill" aria-pressed={theHand === "l"} onClick={() => setHand("l")}>
+                  Left-handed
+                </button>
+              </div>
+            </fieldset>
+            <BodyCard avatar={s.avatar} compact />
           </>
         )}
 
