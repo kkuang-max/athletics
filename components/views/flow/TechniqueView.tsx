@@ -8,7 +8,7 @@ import { computeMeasures, type MeasureResult } from "@/lib/measures";
 import { rangeFor, SOURCES } from "@/lib/research";
 import { currentPhase } from "@/lib/analysis";
 import { PageTitle, StageChips, Stepper } from "@/components/flow";
-import { Stage } from "@/components/Stage";
+import { Stage, fitFor } from "@/components/Stage";
 import { Figure } from "@/components/Figure";
 import { usePlayback } from "@/components/usePlayback";
 import { IconPause, IconPlay, IconPlus, IconRotate } from "@/components/Icons";
@@ -57,6 +57,8 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
   const bl = boneLengths(av);
   const model = useMemo(() => (libMotion ? retargetMotion(libMotion, av, { matchHand: true }) : null), [libMotion, av]);
   const you = useMemo(() => (attempt.motion ? retargetMotion(attempt.motion, av, { matchHand: false }) : null), [attempt.motion, av]);
+  const fit = useMemo(() => (model ? fitFor(model.poses, bl.height) : undefined), [model, bl.height]);
+  const water = movement.sport === "swimming";
   const modelMeasures = useMemo(() => (libMotion ? computeMeasures(libMotion, movement, libMotion.phases) : []), [libMotion, movement]);
   const firstStage = ctx.measures.find((m) => m.status === "below" || m.status === "above")?.stage ?? ctx.measures[0]?.stage ?? stages[Math.min(2, stages.length - 1)].name;
   const modelT = (stage: string) => modelMeasures.find((m) => m.stage === stage)?.t ?? libMotion?.phases.find((p) => p.name === stage)?.t ?? 0;
@@ -77,10 +79,12 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
     <main className="flow-page">
       <Stepper current={3} hrefs={ctx.hrefs} />
       <PageTitle
-        title={libMotion ? "How the research says it moves" : "What to work on"}
+        title={libMotion ? (ctx.sourced ? "How the research says it moves" : "How the model moves") : "What to work on"}
         lead={
-          libMotion
+          libMotion && ctx.sourced
             ? `A model built to your proportions, posed inside the published ${movement.name.toLowerCase()} ranges. Step through the stages and compare it with your own movement.`
+            : libMotion
+              ? `An illustrative ${movement.name.toLowerCase()} model built to your proportions, hand-posed from common coaching descriptions rather than measured research. Step through the stages and compare it with your own movement.`
             : `There's no 3D model for ${movement.name.toLowerCase()} yet. Here's what your measurements and the AI coach say to work on.`
         }
       />
@@ -95,12 +99,13 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
                     onCamera={setCamera}
                     avatarHeight={bl.height}
                     height={500}
-                    ground="shadow"
+                    ground={water ? "none" : "shadow"}
+                    fit={fit}
                     ariaLabel={`Model of ${movement.name.toLowerCase()} at the ${stage} stage, built to your proportions`}
                     overlay={
                       <>
                         <span className="tag-light" style={{ left: 12, top: 12 }}>
-                          Model · your proportions
+                          Model · your proportions{ctx.sourced ? "" : " · illustrative"}
                         </span>
                         <div style={{ position: "absolute", right: 12, top: 12, display: "flex", gap: 8 }} onPointerDown={(e) => e.stopPropagation()}>
                           <button type="button" className="icon-btn" style={{ background: "#fff", color: "#140B2B", width: 40, height: 40 }} aria-label="Rotate view" onClick={() => setCamera({ ...camera, yaw: camera.yaw + 45 })}>
@@ -116,11 +121,11 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
                       </>
                     }
                   >
-                    <Figure pose={poseAt(model.poses, libMotion.fps, pb.t)} hand={model.hand} height={bl.height} yaw={camera.yaw} variant="mannequin" racquet={!!libMotion.implement} marks={pb.playing ? [] : marks} />
+                    <Figure pose={poseAt(model.poses, libMotion.fps, pb.t)} hand={model.hand} height={bl.height} yaw={camera.yaw} variant="mannequin" implement={libMotion.implement} marks={pb.playing ? [] : marks} />
                   </Stage>
                 </div>
                 <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-                  <Stage camera={DEFAULT_CAMERA} onCamera={() => {}} avatarHeight={bl.height} height={250} ariaLabel="Overlay: you as an orange skeleton over the dashed blue model" overlay={<span style={{ position: "absolute", left: 12, top: 10, fontSize: 12, fontWeight: 700 }}>Overlay</span>}>
+                  <Stage camera={DEFAULT_CAMERA} onCamera={() => {}} avatarHeight={bl.height} height={250} fit={fit} ground={water ? "none" : "rings"} ariaLabel="Overlay: you as an orange skeleton over the dashed blue model" overlay={<span style={{ position: "absolute", left: 12, top: 10, fontSize: 12, fontWeight: 700 }}>Overlay</span>}>
                     <Figure pose={poseAt(model.poses, libMotion.fps, pb.t)} hand={model.hand} height={bl.height} variant="ghost" racquet={false} />
                     {sync && you && attempt.motion && <Figure pose={poseAt(you.poses, attempt.motion.fps, stageTime(ctx, stage))} hand={you.hand} height={bl.height} variant="you" racquet={false} />}
                   </Stage>
@@ -203,8 +208,10 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
             </p>
           )}
           <p className="muted" style={{ fontSize: 12, lineHeight: 1.6, margin: "12px 0" }}>
-            {libMotion
+            {libMotion && ctx.sourced
               ? "The model is posed inside the published ranges and scaled to your height and limb lengths. It shows a well-studied pattern, not the only correct way to move, and not a guarantee it's safe for your body."
+              : libMotion
+                ? "This is an illustrative model, hand-posed from common coaching descriptions and scaled to your height and limb lengths. It isn't built from measured research, shows one way to do the movement, and isn't a guarantee it's safe for your body."
               : "AI observations come from a few frames of your video and can be wrong. Use them alongside how the movement feels, and a coach for anything new or high-risk."}
           </p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

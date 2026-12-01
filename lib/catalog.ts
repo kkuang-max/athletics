@@ -5,6 +5,10 @@
  * only shown when a published source backs them.
  */
 
+import { getLibraryMovement, SLICE_SERVE_MOTION } from "./library";
+import { illustrativeModel } from "./models";
+import type { Motion } from "./motion";
+
 export type MeasureKey = "frontKneeFlex" | "backKneeFlex" | "trunkIncl" | "elbowFlex" | "offElbowFlex" | "shoulderElev";
 
 export type MeasureDef = {
@@ -137,7 +141,7 @@ export const SPORTS: SportDef[] = [
     { name: "Javelin throw", camera: "Side-on", model: "Throw phases", stages: ["Approach", "Crossover", "Block", "Release", "Follow-through"], measures: [{ key: "frontKneeFlex", stage: "Block", pick: "start", label: "Block knee flexion", sub: "Front knee at the block" }, { key: "elbowFlex", stage: "Release", pick: "start", label: "Elbow flexion", sub: "Throwing arm, at release" }] },
   ]),
   sport("boxing", "Boxing", "Punches are split into guard, load, extension, impact and return. Film front-on or at 45°, guard hand and feet visible.", [
-    { name: "Jab", camera: "Front-on or 45°", model: "Punch phases", stages: ["Guard", "Extension", "Impact", "Return"], measures: [{ key: "elbowFlex", stage: "Impact", pick: "min", label: "Elbow flexion", sub: "Punching arm, at full extension" }] },
+    { name: "Jab", camera: "Front-on or 45°", model: "Punch phases", stages: ["Guard", "Extension", "Impact", "Return"], measures: [{ key: "offElbowFlex", stage: "Impact", pick: "min", label: "Elbow flexion", sub: "Lead (jabbing) arm, at full extension" }] },
     { name: "Cross", camera: "Front-on or 45°", model: "Punch phases", stages: ["Guard", "Load", "Extension", "Impact", "Return"], measures: [{ key: "elbowFlex", stage: "Impact", pick: "min", label: "Elbow flexion", sub: "Punching arm, at full extension" }] },
     { name: "Lead hook", camera: "Front-on or 45°", model: "Punch phases", stages: ["Guard", "Load", "Swing", "Impact", "Return"], measures: [{ key: "elbowFlex", stage: "Impact", pick: "start", label: "Elbow flexion", sub: "Punching arm, at impact" }] },
     { name: "Uppercut", camera: "Front-on or 45°", model: "Punch phases", stages: ["Guard", "Load", "Drive", "Impact", "Return"], measures: [] },
@@ -145,6 +149,20 @@ export const SPORTS: SportDef[] = [
 ];
 
 export const getSportDef = (id: string) => SPORTS.find((s) => s.id === id);
+
+/**
+ * The 3D model for a movement: a curated reference from lib/library.ts when
+ * one exists, else an illustrative hand-posed model from lib/models.ts.
+ */
+export function getModel(mv: Movement): { motion: Motion; curated: boolean } | null {
+  if (mv.libraryId) {
+    const lib = getLibraryMovement(mv.libraryId);
+    if (lib) return { motion: lib.motion, curated: true };
+  }
+  if (mv.id === "tennis:slice-serve") return { motion: SLICE_SERVE_MOTION, curated: false };
+  const m = illustrativeModel(mv.id, mv.stages);
+  return m ? { motion: m, curated: false } : null;
+}
 export const ALL_MOVEMENTS = SPORTS.flatMap((s) => s.movements);
 export const getMovement = (id: string) => ALL_MOVEMENTS.find((m) => m.id === id);
 /** Find a catalog movement for legacy attempts (library id or sport:slug). */

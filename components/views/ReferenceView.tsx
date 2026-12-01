@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { ALL_MOVEMENTS, getSportDef } from "@/lib/catalog";
+import { useState } from "react";
+import { ALL_MOVEMENTS, getSportDef, getModel } from "@/lib/catalog";
 import { getLibraryMovement } from "@/lib/library";
 import { computeMeasures } from "@/lib/measures";
 import { rangeFor, SOURCES, sourcesFor } from "@/lib/research";
@@ -11,7 +11,7 @@ import { boneLengths, DEFAULT_CAMERA, type Camera } from "@/lib/skeleton";
 import { duration, poseAt, retargetMotion } from "@/lib/motion";
 import { currentPhase } from "@/lib/analysis";
 import { PageTitle, StageChips } from "@/components/flow";
-import { Stage } from "@/components/Stage";
+import { Stage, fitFor } from "@/components/Stage";
 import { Figure } from "@/components/Figure";
 import { usePlayback, usePlayerKeys } from "@/components/usePlayback";
 import { IconPause, IconPlay, IconRotate } from "@/components/Icons";
@@ -22,9 +22,14 @@ import { Loading, NotFound } from "./common";
 export function ReferenceView({ id }: { id: string }) {
   const s = useStore();
   const mv = ALL_MOVEMENTS.find((m) => m.id === id || m.libraryId === id);
-  const lib = mv?.libraryId ? getLibraryMovement(mv.libraryId) : null;
-  const model = useMemo(() => (lib ? retargetMotion(lib.motion, s.avatar, { matchHand: true }) : null), [lib, s.avatar]);
-  const measures = useMemo(() => (lib && mv ? computeMeasures(lib.motion, mv, lib.motion.phases) : []), [lib, mv]);
+  const libEntry = mv?.libraryId ? getLibraryMovement(mv.libraryId) : null;
+  const m = mv ? getModel(mv) : null;
+  const lib = m ? { motion: m.motion, curated: m.curated, summary: libEntry?.summary, cues: libEntry?.cues ?? [], previewPhase: libEntry?.previewPhase ?? m.motion.phases[Math.floor(m.motion.phases.length / 2)].name, premium: !!libEntry?.premium } : null;
+  const modelMotion = m?.motion ?? null;
+  // (the React Compiler memoizes these)
+  const model = modelMotion ? retargetMotion(modelMotion, s.avatar, { matchHand: true }) : null;
+  const fit = model ? fitFor(model.poses, boneLengths(s.avatar).height) : undefined;
+  const measures = modelMotion && mv ? computeMeasures(modelMotion, mv, modelMotion.phases) : [];
   const pb = usePlayback(lib ? duration(lib.motion) : 1, lib?.motion.fps ?? 30, 0.5, lib?.motion.phases.find((p) => p.name === (mv?.variantOf === "serve" ? "Loading" : lib.previewPhase))?.t ?? 0);
   usePlayerKeys(pb);
   const [camera, setCamera] = useState<Camera>({ ...DEFAULT_CAMERA, yaw: -20 });
@@ -34,7 +39,7 @@ export function ReferenceView({ id }: { id: string }) {
   const stage = currentPhase(lib.motion.phases, pb.t)?.name ?? lib.motion.phases[0].name;
   const atStage = measures.filter((m) => m.stage === stage);
   const sources = sourcesFor(mv.id);
-  const locked = getLibraryMovement(mv.libraryId!)?.premium && s.profile.plan !== "premium";
+  const locked = lib.premium && s.profile.plan !== "premium";
 
   return (
     <main className="flow-page">
@@ -43,7 +48,10 @@ export function ReferenceView({ id }: { id: string }) {
           ← Movement library
         </Link>
       </div>
-      <PageTitle title={mv.name} lead={`${getSportDef(mv.sport)?.name} · ${mv.model} · ${mv.camera.toLowerCase()} camera. ${lib.summary}`} />
+      <PageTitle
+        title={mv.name}
+        lead={`${getSportDef(mv.sport)?.name} · ${mv.model} · ${mv.camera.toLowerCase()} camera. ${lib.summary ?? `Split into ${mv.stages.length} stages: ${mv.stages.join(", ")}.`}`}
+      />
       {locked ? (
         <div className="dark-card" style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 19, fontWeight: 600 }}>This model is part of Premium</div>
@@ -65,12 +73,13 @@ export function ReferenceView({ id }: { id: string }) {
               onCamera={setCamera}
               avatarHeight={bl.height}
               height={520}
-              ground="shadow"
+              ground={mv.sport === "swimming" ? "none" : "shadow"}
+              fit={fit}
               ariaLabel={`Model of ${mv.name.toLowerCase()} at the ${stage} stage`}
               overlay={
                 <>
                   <span className="tag-light" style={{ left: 12, top: 12 }}>
-                    Model · your proportions
+                    Model · your proportions{lib.curated ? "" : " · illustrative"}
                   </span>
                   <div style={{ position: "absolute", right: 12, top: 12, display: "flex", gap: 8 }} onPointerDown={(e) => e.stopPropagation()}>
                     <button type="button" className="icon-btn" style={{ background: "#fff", color: "#140B2B", width: 40, height: 40 }} aria-label="Rotate view" onClick={() => setCamera({ ...camera, yaw: camera.yaw + 45 })}>
@@ -89,14 +98,14 @@ export function ReferenceView({ id }: { id: string }) {
                 height={bl.height}
                 yaw={camera.yaw}
                 variant="mannequin"
-                racquet={!!lib.motion.implement}
+                implement={lib.motion.implement}
                 marks={pb.playing ? [] : atStage.slice(0, 2).map((m) => ({ joint: jointFor(m.key, model.hand), label: `~${m.value}°` }))}
               />
             </Stage>
             <StageChips stages={lib.motion.phases.map((p) => p.name)} current={stage} onPick={(n) => (pb.pause(), pb.setT(measures.find((m) => m.stage === n)?.t ?? lib.motion.phases.find((p) => p.name === n)!.t))} />
           </section>
           <aside style={{ flex: "1 1 340px", display: "flex", flexDirection: "column", gap: 14 }}>
-            <div>
+            {lib.cues.length > 0 && <div>
               <h2 className="eyebrow muted" style={{ margin: "0 0 8px" }}>
                 THINGS TO WATCH
               </h2>
@@ -105,7 +114,7 @@ export function ReferenceView({ id }: { id: string }) {
                   <li key={c}>{c}</li>
                 ))}
               </ul>
-            </div>
+            </div>}
             {measures.length > 0 && (
               <div>
                 <h2 className="eyebrow muted" style={{ margin: "0 0 4px" }}>
@@ -132,7 +141,9 @@ export function ReferenceView({ id }: { id: string }) {
               </div>
             )}
             <p className="muted" style={{ fontSize: 12, lineHeight: 1.6, margin: 0 }}>
-              {sources.length ? "The model is posed inside the published ranges and scaled to your height and limb lengths. " : "This model is a hand-authored reference, not built from published ranges. "}
+              {sources.length
+                ? "The model is posed inside the published ranges and scaled to your height and limb lengths. "
+                : "This is an illustrative model, hand-posed from common coaching descriptions and scaled to your height and limb lengths; it isn't built from measured research. "}
               It shows one well-studied pattern, not the only correct way to move, and not a guarantee it&apos;s safe for your body.
             </p>
             <div>

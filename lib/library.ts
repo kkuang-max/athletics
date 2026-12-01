@@ -547,6 +547,12 @@ export const LIBRARY: LibraryMovement[] = [
 
 export const getLibraryMovement = (id: string) => LIBRARY.find((m) => m.id === id);
 
+/** Slice serve: the flat serve with contact out to the hitting side (illustrative). */
+export const SLICE_SERVE_MOTION: Motion = generated(
+  SERVE_KEYS.map((k, i) => (i === 5 ? { t: k.t, pose: fk({ ...SPEC_CONTACT, spine: [0.5, -1, 0.2], rUpper: [-0.8, -1, 0.2], rFore: [-0.45, -1, 0.3] }) } : k)),
+  SERVE_PHASES,
+);
+
 // ---------------- Sample attempts ----------------
 // "Your" flat serve: racquet elbow drops at trophy, less knee bend, lower contact.
 // "Your" serve: shallow knee bend and a low hitting elbow at the trophy

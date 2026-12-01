@@ -6,7 +6,7 @@ import { boneLengths, DEFAULT_CAMERA, type Avatar, type Camera } from "@/lib/ske
 import { duration, poseAt, retargetMotion } from "@/lib/motion";
 import { warpTime } from "@/lib/analysis";
 import { PageTitle, StageChips, Stepper, RED } from "@/components/flow";
-import { Stage } from "@/components/Stage";
+import { Stage, fitFor } from "@/components/Stage";
 import { Figure } from "@/components/Figure";
 import { Timeline } from "@/components/Timeline";
 import { VideoSkeleton, useStoredVideo } from "@/components/VideoSkeleton";
@@ -51,6 +51,8 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
   const stage = stageAt(stages, pb.t);
   const atStage = measures.filter((m) => m.stage === stage);
   const hl = atStage.find((m) => m.status === "below" || m.status === "above") ?? atStage[0];
+  const fit = useMemo(() => fitFor([...(model?.poses ?? []), ...(you?.poses ?? [])], bl.height), [model, you, bl.height]);
+  const water = movement.sport === "swimming";
   const modelDur = libMotion ? duration(libMotion) : 1;
   const modelPhases = libMotion?.phases ?? [];
   const aligned = libMotion && modelPhases.length === stages.length;
@@ -69,7 +71,7 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
       </span>
     </VideoSkeleton>
   ) : (
-    <Stage camera={camera} onCamera={setCamera} avatarHeight={bl.height} height={520} ariaLabel={`You at the ${stage} stage`} overlay={<span className="tag-dark" style={{ left: 12, top: 12 }}>You · attempt {attempt.number}</span>}>
+    <Stage camera={camera} onCamera={setCamera} avatarHeight={bl.height} height={520} fit={fit} ground={water ? "none" : "rings"} ariaLabel={`You at the ${stage} stage`} overlay={<span className="tag-dark" style={{ left: 12, top: 12 }}>You · attempt {attempt.number}</span>}>
       {yourPose && <Figure pose={yourPose} hand={hand} height={bl.height} yaw={camera.yaw} variant="you" racquet={!!attempt.motion?.implement} highlight={hl ? jointFor(hl.key, hand) : null} />}
     </Stage>
   );
@@ -79,7 +81,13 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
       <Stepper current={4} hrefs={ctx.hrefs} />
       <PageTitle
         title="You vs the model"
-        lead={libMotion ? "Your video and the research-based model, played together stage by stage." : `There's no 3D model for ${movement.name.toLowerCase()} yet, so this shows your own movement stage by stage.`}
+        lead={
+          libMotion
+            ? ctx.sourced
+              ? "Your video and the research-based model, played together stage by stage."
+              : `Your video and an illustrative ${movement.name.toLowerCase()} model built to your proportions, played together stage by stage.`
+            : `There's no 3D model for ${movement.name.toLowerCase()} yet, so this shows your own movement stage by stage.`
+        }
         right={
           libMotion ? (
             <div role="tablist" aria-label="Compare view" style={{ display: "flex", gap: 6 }}>
@@ -101,6 +109,8 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
               onCamera={setCamera}
               avatarHeight={bl.height}
               height={520}
+              fit={fit}
+              ground={water ? "none" : "rings"}
               ariaLabel={`Overlay at the ${stage} stage: you as an orange skeleton over the dashed blue model`}
               overlay={
                 <span className="tag-dark" style={{ left: 12, top: 12 }}>
@@ -108,7 +118,7 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
                 </span>
               }
             >
-              <Figure pose={modelPose} hand={model.hand} height={bl.height} yaw={camera.yaw} variant="ghost" racquet={!!libMotion?.implement} />
+              <Figure pose={modelPose} hand={model.hand} height={bl.height} yaw={camera.yaw} variant="ghost" implement={libMotion?.implement} />
               {yourPose && <Figure pose={yourPose} hand={hand} height={bl.height} yaw={camera.yaw} variant="you" racquet={!!attempt.motion?.implement} highlight={hl ? jointFor(hl.key, hand) : null} />}
             </Stage>
           ) : (
@@ -121,12 +131,13 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
                     onCamera={setCamera}
                     avatarHeight={bl.height}
                     height={520}
-                    ground="shadow"
+                    ground={water ? "none" : "shadow"}
+                    fit={fit}
                     ariaLabel={`Model at the ${stage} stage`}
                     overlay={
                       <>
                         <span className="tag-dark" style={{ left: 12, top: 12, background: "rgba(255,255,255,0.14)" }}>
-                          Model · research ranges
+                          {ctx.sourced ? "Model · research ranges" : "Model · illustrative"}
                         </span>
                         {aligned && (
                           <span className="tag-dark" style={{ right: 12, top: 12, background: "#FFD60A", color: "#140B2B" }}>
@@ -136,7 +147,7 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
                       </>
                     }
                   >
-                    <Figure pose={modelPose} hand={model.hand} height={bl.height} yaw={camera.yaw} variant="mannequin" racquet={!!libMotion?.implement} />
+                    <Figure pose={modelPose} hand={model.hand} height={bl.height} yaw={camera.yaw} variant="mannequin" implement={libMotion?.implement} />
                   </Stage>
                 </div>
               )}

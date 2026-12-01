@@ -229,7 +229,7 @@ export async function extractMotion(
     start: number;
     end: number;
     hand: "r" | "l";
-    implement?: "racquet";
+    implement?: "racquet" | "club" | "bat";
     onProgress?: (p: number, stage: string) => void;
     /** Called for every analysed frame (for live previews). */
     onFrame?: (i: number, count: number, screen: number[] | null, video: HTMLVideoElement) => void;

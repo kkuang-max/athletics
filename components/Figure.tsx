@@ -23,6 +23,8 @@ type Props = {
   color?: string;
   build?: number;
   racquet?: boolean;
+  /** Implement held in the dominant hand; overrides `racquet`. */
+  implement?: "racquet" | "club" | "bat";
   isolate?: BodyPart;
   /** Per-joint confidence, 0..1. Low-confidence limbs are drawn dashed. */
   jointConf?: number[];
@@ -45,7 +47,8 @@ export function Figure({
   variant = "avatar",
   color = "#E9E4F7",
   build = 1,
-  racquet = false,
+  racquet: racquetProp = false,
+  implement,
   isolate = "full",
   jointConf,
   highlight,
@@ -125,6 +128,15 @@ export function Figure({
     };
     const torso = [rs, ls, waist(ls, lh), lh, rh, waist(rs, rh)];
     const trunkOp = isolate === "full" || isolate === "trunk" ? 1 : 0.18;
+    // chest depth: a capsule from shoulders to hips so the trunk keeps its
+    // thickness when seen side-on or end-on
+    const sm = { x: (rs.x + ls.x) / 2, y: (rs.y + ls.y) / 2 };
+    const hm = { x: (rh.x + lh.x) / 2, y: (rh.y + lh.y) / 2 };
+    els.push({
+      key: "chest",
+      depth: (rs.d + ls.d + rh.d + lh.d) / 4 - 0.1,
+      node: <line x1={sm.x + (hm.x - sm.x) * 0.08} y1={sm.y + (hm.y - sm.y) * 0.08} x2={hm.x} y2={hm.y} stroke={g} strokeWidth={24 * kk} strokeLinecap="round" opacity={trunkOp} />,
+    });
     els.push({
       key: "torso",
       depth: (rs.d + ls.d + rh.d + lh.d) / 4,
@@ -325,6 +337,36 @@ export function Figure({
     }
   }
 
+  const kind = implement ?? (racquetProp ? "racquet" : undefined);
+  const racquet = kind === "racquet";
+  if (kind === "club" || kind === "bat") {
+    const el = pose[J[`${hand}El`]];
+    const wr = pose[J[`${hand}Wr`]];
+    const d = [wr[0] - el[0], wr[1] - el[1], wr[2] - el[2]];
+    const l = Math.hypot(d[0], d[1], d[2]) || 1;
+    const len = (kind === "club" ? 0.5 : 0.42) * height;
+    const tip: [number, number, number] = [wr[0] + (d[0] / l) * len, wr[1] + (d[1] / l) * len, wr[2] + (d[2] / l) * len];
+    const g = project(wr, yaw);
+    const e = project(tip, yaw);
+    const ghost = variant === "ghost";
+    const sw = (variant === "avatar" || variant === "mannequin" ? 3 : 2.2) * (kind === "bat" ? 1 : 0.8);
+    els.push({
+      key: "implement",
+      depth: (g.d + e.d) / 2 + 1,
+      node: (
+        <g opacity={isolate === "full" || isolate === "arm" ? 1 : 0.18}>
+          {kind === "bat" ? (
+            <line x1={g.x} y1={g.y} x2={e.x} y2={e.y} stroke={stroke} strokeWidth={sw * 2.2 * k} strokeLinecap="round" strokeDasharray={ghost ? "4 3" : undefined} />
+          ) : (
+            <>
+              <line x1={g.x} y1={g.y} x2={e.x} y2={e.y} stroke={stroke} strokeWidth={sw * k} strokeLinecap="round" strokeDasharray={ghost ? "4 3" : undefined} />
+              <circle cx={e.x} cy={e.y} r={4 * k} fill={stroke} opacity={ghost ? 0.5 : 1} />
+            </>
+          )}
+        </g>
+      ),
+    });
+  }
   if (racquet) {
     const r = racquetOf(pose, hand, { height });
     const g = project(r.grip, yaw);
@@ -397,11 +439,11 @@ export function Figure({
     <g>
       {variant === "mannequin" && (
         <defs>
-          <linearGradient id={`mm${gid}`} x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id={`mm${gid}`} gradientUnits="userSpaceOnUse" x1="40" y1="-40" x2="170" y2="300">
             <stop offset="0" stopColor="#E4DED4" />
             <stop offset="1" stopColor="#9C958A" />
           </linearGradient>
-          <radialGradient id={`mh${gid}`} cx="0.4" cy="0.35" r="0.7">
+          <radialGradient id={`mh${gid}`} cx="0.4" cy="0.35" r="0.7" fx="0.35" fy="0.3">
             <stop offset="0" stopColor="#E4DED4" />
             <stop offset="1" stopColor="#9C958A" />
           </radialGradient>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { actions, useStore, type Attempt } from "@/lib/store";
-import { movementFor, getSportDef } from "@/lib/catalog";
+import { movementFor, getSportDef, getModel } from "@/lib/catalog";
 import { rangeFor } from "@/lib/research";
 import { boneLengths } from "@/lib/skeleton";
 import { poseAt, retargetMotion } from "@/lib/motion";
@@ -86,7 +86,7 @@ function LatestCard({ a }: { a: Attempt }) {
   const s = useStore();
   const mv = movementFor(a.movementId ?? a.skillId, a.sport, a.skillName);
   const bl = boneLengths(s.avatar);
-  const lib = mv?.libraryId ? getLibraryMovement(mv.libraryId) : null;
+  const lib = mv && mv.sport !== "swimming" ? getModel(mv) : null;
   const hand = a.motion?.hand ?? s.avatar.hand;
   const ms = a.measures ?? [];
   const key = ms.find((m) => m.status === "below" || m.status === "above") ?? ms[0];
@@ -142,7 +142,7 @@ function LatestCard({ a }: { a: Attempt }) {
         {model && lib && (
           <g transform="translate(200 0)">
             <ellipse cx="100" cy="284" rx="40" ry="6" fill="#000" opacity="0.2" />
-            <Figure pose={poseAt(model.poses, lib.motion.fps, modelT)} hand={model.hand} height={bl.height} variant="mannequin" racquet={!!lib.motion.implement} />
+            <Figure pose={poseAt(model.poses, lib.motion.fps, modelT)} hand={model.hand} height={bl.height} variant="mannequin" implement={lib.motion.implement} />
           </g>
         )}
       </svg>
