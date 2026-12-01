@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { boneLengths, type Avatar } from "@/lib/skeleton";
 import { poseAt, retargetMotion } from "@/lib/motion";
 import { rangeFor, sourcesFor } from "@/lib/research";
+import { computeMeasures } from "@/lib/measures";
 import { actions } from "@/lib/store";
 import { VERDICT_LABEL } from "@/lib/coach";
 import { poseSummary, requestAnalysis } from "@/lib/coachClient";
@@ -47,7 +48,9 @@ function Inner({ ctx, avatar, level }: { ctx: AttemptCtx; avatar: Avatar; level:
   const sources = sourcesFor(movement.id);
   const a = attempt.analysis;
   const firstOut = measures.find((m) => m.status === "below" || m.status === "above");
-  const modelT = libMotion?.phases.find((p) => p.name === (firstOut?.stage ?? measures[0]?.stage))?.t ?? 0;
+  const modelMeasures = useMemo(() => (libMotion ? computeMeasures(libMotion, movement, libMotion.phases) : []), [libMotion, movement]);
+  const focusM = firstOut ?? measures[0];
+  const modelT = modelMeasures.find((m) => m.key === focusM?.key && m.stage === focusM?.stage)?.t ?? libMotion?.phases.find((p) => p.name === focusM?.stage)?.t ?? 0;
   const bl = boneLengths(av);
   const stagesMeasured = [...new Set(measures.map((m) => m.stage))];
 

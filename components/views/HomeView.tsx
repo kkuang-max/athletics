@@ -105,7 +105,7 @@ function LatestCard({ a }: { a: Attempt }) {
     : (a.analysis?.fixes ?? []).slice(0, 3).map((f) => ({ text: f.title, bad: true }));
   return (
     <div className="stage" style={{ height: 436, borderRadius: 28, display: "flex" }}>
-      <div style={{ position: "relative", zIndex: 1, padding: 32, display: "flex", flexDirection: "column", justifyContent: "space-between", maxWidth: 440 }}>
+      <div style={{ position: "relative", zIndex: 1, padding: 32, display: "flex", flexDirection: "column", justifyContent: "space-between", maxWidth: "52%", minWidth: 260 }}>
         <div>
           <div className="eyebrow" style={{ color: "#FFD60A" }}>
             LATEST REPORT · {shortDate(a.createdAt)}
@@ -132,7 +132,7 @@ function LatestCard({ a }: { a: Attempt }) {
           </Link>
         </div>
       </div>
-      <svg viewBox={`-10 ${284 - bl.height * 1.3} 420 ${bl.height * 1.3 + 20}`} preserveAspectRatio="xMaxYMax meet" style={{ position: "absolute", right: 16, bottom: 10, width: "62%", height: "88%" }} aria-hidden="true">
+      <svg viewBox={`-10 ${284 - bl.height * 1.3} 420 ${bl.height * 1.3 + 20}`} preserveAspectRatio="xMaxYMax meet" style={{ position: "absolute", right: 16, bottom: 10, width: "46%", height: "84%" }} aria-hidden="true">
         {you && a.motion && (
           <g transform="translate(20 0)">
             <ellipse cx="100" cy="284" rx="56" ry="9" fill="none" stroke="#B7A9E0" strokeOpacity="0.5" />

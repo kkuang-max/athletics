@@ -82,7 +82,7 @@ export function RecentTable({ s, attempts, job }: { s: Pick<State, "avatar">; at
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                     <span className="stage" style={{ width: 40, height: 40, borderRadius: 20, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       {rt && mid ? (
-                        <MiniFigure pose={mid} hand={rt.hand} height={bl.height} width={30} h={36} racquet={false} />
+                        <MiniFigure pose={mid} hand={rt.hand} height={bl.height} width={30} h={36} racquet={false} dark />
                       ) : thumb ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={thumb} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />

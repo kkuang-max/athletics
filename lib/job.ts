@@ -95,7 +95,7 @@ export function startAnalysis(input: AnalysisInput): string {
     steps: [
       { id: "landmarks", title: "Body landmarks detected", detail: "Finding your body in every frame", state: "active", progress: 0 },
       { id: "rebuild", title: "Movement rebuilt in 3D", detail: "Scaled to your profile measurements", state: "pending" },
-      { id: "stages", title: `Splitting into the ${mv.stages.length} ${mv.model.toLowerCase().replace(/^\d+-stage /, "")} stages`, detail: `Finding ${mv.stages.slice(1, 4).map((s) => s.toLowerCase()).join(", ")}…`, state: "pending" },
+      { id: "stages", title: `Splitting into the ${mv.stages.length} stages`, detail: `${mv.model} · finding ${mv.stages.slice(1, 4).map((s) => s.toLowerCase()).join(", ")}…`, state: "pending" },
       { id: "angles", title: "Measuring joint angles", detail: mv.measures.length ? [...new Set(mv.measures.map((m) => m.label.toLowerCase()))].slice(0, 4).join(", ") : "No angle measures defined for this movement yet", state: "pending" },
       { id: "ranges", title: "Comparing with published ranges", detail: hasRanges ? sources.map((s) => s.short).join(" · ") : "No published ranges on file for this movement yet", state: "pending" },
       { id: "coach", title: "AI coach review", detail: "Reviewing key frames of your video", state: "pending" },

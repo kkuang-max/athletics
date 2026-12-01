@@ -507,7 +507,8 @@ main ol:not([style*="list-style"]) {
   background: var(--ink);
 }
 .stage-chip {
-  flex: 1 1 88px;
+  flex: 1 0 auto;
+  min-width: 72px;
   height: 44px;
   padding: 0 12px;
   border-radius: 22px;

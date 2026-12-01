@@ -69,7 +69,7 @@ export function PageTitle({ title, lead, right }: { title: string; lead?: React.
 
 export function StageChips({ stages, current, onPick }: { stages: string[]; current: string; onPick: (s: string) => void }) {
   return (
-    <div role="tablist" aria-label="Stages" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+    <div role="tablist" aria-label="Stages" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
       {stages.map((s) => (
         <button key={s} type="button" role="tab" aria-selected={s === current} className="stage-chip" onClick={() => onPick(s)}>
           {s}

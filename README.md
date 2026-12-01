@@ -27,29 +27,44 @@ To try it without footage, go to **My movements → Explore with sample attempts
 4. The route calls **Claude Opus 5.5** (`client.beta.messages.parse` with a Zod schema, `effort: "high"`, server-side refusal fallbacks) and returns structured feedback: a verdict (accurate / mostly accurate / needs work / can't assess), a 0–100 accuracy estimate, strengths, up to 4 prioritized fixes (what was seen, why it matters, a cue, a drill, and the relevant frame), filming tips, and a safety note.
 5. The feedback is saved with the attempt and can be re-run. The video itself is never uploaded or stored.
 
-## What's in it
+## The analysis flow
 
-| Area | Route | PRD |
+`Home → New analysis → 1 Sport → 2 Video → Processing → 3 Analysis → 4 Technique → 5 Compare → 6 Report → practise → Progress`
+
+| Screen | Route | What it does |
 | --- | --- | --- |
-| Onboarding (sport, experience, goals, avatar) | `/onboarding` | Key screens |
-| Home (continue practice, saved movements, goals, recent activity) | `/` | IA: Home |
-| Movement library: categories, search, animated previews, Premium items | `/explore` | DM-01 |
-| Reference preview on your avatar: save, cues, safety note | `/explore/[id]` | DM-04/05/06 |
-| Reference upload → trim → extract motion | `/explore/upload` | DM-02/03 |
-| Video upload: sport → skill → trim → pose tracking → AI coach feedback | `/movements/upload` | AM-01…05, MC-09/10 |
-| Movement studio (Observe) | `/movements/[id]` | MV-01…11, AM-04/05 |
-| Comparison studio (side by side / overlay) | `/movements/[id]/compare` | MC-01…08, PT-03 |
-| History, organized by skill, key positions over time | `/movements` | PT-01/02/06 |
-| Avatar setup (measurements, proportions, handedness, colour) | `/profile/avatar` | AV-01…04, AV-06 |
-| Profile: goals, notes, preferences, plan, data export/delete | `/profile` | PT-04/05, privacy NFR |
+| Home | `/` | Latest report, current focus with its trend across attempts, recent analyses (including one still processing) |
+| 1 · Sport | `/analyze` | 15 sports, with movements per sport. Each movement has its own stage model and camera set-up (`lib/catalog.ts`) |
+| 2 · Video | `/analyze/video` | Upload and trim the clip. A footage check covers whole body in frame, camera angle, frame rate and limbs leaving the frame. Settings: hand, serve type |
+| Processing | `/analyze/processing` | Live skeleton on your frames, 3D rebuild, stages, angles, ranges, then AI coach review. Runs as a background job, so you can leave the page |
+| 3 · Analysis | `/movements/[id]` | Your video with the tracked skeleton and stage chips. Angles measured per stage against published ranges, with confidence |
+| 4 · Technique | `/movements/[id]/technique` | Mannequin model built to your limb lengths, posed inside the published ranges. Findings cite their sources, plus an overlay of you against the model |
+| 5 · Compare | `/movements/[id]/compare` | Your video and the model locked to the same stage (side by side or overlaid), with synced timelines |
+| 6 · Report | `/movements/[id]/report` | Summary, findings (what to change and how to practise), AI coach observations, limits and sources. Export to PDF (print) and share a summary |
+| Progress | `/movements/[id]/progress` | This attempt against the previous one: change per measure, then set your next focus |
+| Library | `/explore`, `/explore/[movement]` | Movements per sport, how each sport is analysed, and a viewer for each model |
+| Profile | `/profile` | Body segment lengths (cm, or estimated from a photo), sports with level and hand, privacy toggles, data export and deletion, plan |
+
+### Research ranges: verified only
+
+`lib/research.ts` lists every reference range shown in the app, each with its source. At the moment these cover the tennis serve (flat, kick and slice):
+
+| Measure | Range shown | Source |
+| --- | --- | --- |
+| Front knee flexion, trophy (end of loading) | 55–74° (64.5 ± 9.7°) | Jacquier-Bret & Gorce 2024 meta-analysis; Hornestam et al. 2021 |
+| Trunk inclination, trophy | 18–32° (25.0 ± 7.1°) | Jacquier-Bret & Gorce 2024 |
+| Shoulder elevation, ball impact | 94–128° (110.7 ± 16.9°) | Jacquier-Bret & Gorce 2024 |
+| Elbow flexion, ball impact | 14–46° (30.1 ± 15.9°) | Jacquier-Bret & Gorce 2024 |
+
+The serve's 8 stages follow Kovacs & Ellenbecker (2011). Other movements show measured angles with "no published range on file", plus the AI coach's feedback. The AI is told not to invent ranges or cite studies. `npx tsx scripts/check-reference.ts` checks that the curated 3D reference models sit inside these ranges.
 
 ### How it works
 
-- **Skeleton and retargeting** (`lib/skeleton.ts`): 14-joint 3D skeleton. Retargeting keeps each bone's direction from the source and swaps in the avatar's bone lengths, which come from height and proportion sliders. Planted feet stay planted, and references are mirrored for left-handed athletes.
-- **Viewer** (`components/Stage.tsx`, `Figure.tsx`): SVG orthographic 3D projection with depth sorting. Drag to rotate, shift-drag or two fingers to pan, scroll or pinch to zoom, and there are keyboard controls. Layers: trajectory, joint angles, skeleton, and body-part isolation.
-- **Pose estimation** (`lib/pose.ts`): MediaPipe Pose Landmarker runs **in the browser**. Each frame's world landmarks are mapped to the skeleton. Missing frames are interpolated, and the result is smoothed and given per-joint confidence. Footage checks flag a missing person, a person too small in frame, feet out of frame, low resolution, and occluded spans (for example, "Frames 42–58: your left arm leaves the camera frame…").
-- **Phase alignment** (`lib/analysis.ts`): dynamic time warping on bone-direction features maps the reference's phases onto your attempt. Synchronized playback then time-warps piecewise between phases ("Phases aligned").
-- **Differences**: rule-based, observable *positions*, not scores. Examples are elbow height relative to the shoulder line, reach, elbow and knee angles, trunk tilt, off-arm height, and stance width. The largest difference is circled on both figures.
+- **Pose and video** (`lib/pose.ts`, `components/VideoSkeleton.tsx`): MediaPipe runs in the browser and produces 3D joints (for angles) and 2D screen positions (for the skeleton drawn over your video). Originals are kept in IndexedDB only while "Keep original videos" is on.
+- **Stages** (`lib/stages.ts`): serves use detected events: contact is the highest point of the hitting hand, trophy is the deepest front-knee bend before it, and release is the toss hand passing the shoulder. Other modelled tennis strokes are aligned to their 3D reference with DTW. Everything else uses stage times the AI coach reads from your frames.
+- **Measures** (`lib/measures.ts`): flexion angles in the research convention, picked per stage (max, min, start or end), with per-joint confidence.
+- **Model** (`components/Figure.tsx`, mannequin variant): the reference is posed by forward kinematics (`lib/library.ts`) and retargeted to your segment lengths and handedness.
+- **AI coach** (`app/api/analyze/route.ts`): Claude Opus 5.5 with a structured-output schema. It gets the frames, joint angles and range comparisons, and returns a verdict, strengths, fixes, stage times, filming tips and a safety note.
 
 ### Transparency and privacy
 
