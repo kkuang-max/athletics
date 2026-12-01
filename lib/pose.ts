@@ -14,7 +14,7 @@ const MODEL_URL =
 const WASM_PATH = "/mediapipe/wasm";
 const DU_PER_M = 150;
 const SAMPLE_FPS = 30;
-export const MAX_CLIP_SECONDS = 12;
+export const MAX_CLIP_SECONDS = 20;
 const LOW_CONF = 0.6;
 
 // our joint -> MediaPipe landmark index (head/neck are derived)
@@ -39,16 +39,37 @@ export type CapturedFrame = { t: number; dataUrl: string; thumb: string };
  * Grab `n` evenly spaced stills from the trimmed clip: a larger JPEG for the
  * AI coach (not stored) and a small thumbnail kept with the attempt.
  */
+/** Frames to send for a clip: about two per second, between 8 and 24. */
+export const framesFor = (seconds: number) => Math.max(8, Math.min(24, Math.round(seconds * 2)));
+
+/** Small evenly spaced thumbnails across the whole video, for the trim filmstrip. */
+export async function filmstrip(src: string, n: number): Promise<{ t: number; src: string }[]> {
+  const video = await loadVideo(src);
+  const c = document.createElement("canvas");
+  c.width = 120;
+  c.height = Math.round((120 * (video.videoHeight || 9)) / (video.videoWidth || 16));
+  const ctx = c.getContext("2d");
+  const d = Number.isFinite(video.duration) ? video.duration : 0;
+  const out: { t: number; src: string }[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = (d * (i + 0.5)) / n;
+    await seek(video, t);
+    ctx?.drawImage(video, 0, 0, c.width, c.height);
+    out.push({ t, src: c.toDataURL("image/jpeg", 0.5) });
+  }
+  return out;
+}
+
 export async function captureFrames(src: string, start: number, end: number, n = 8): Promise<CapturedFrame[]> {
   const video = await loadVideo(src);
   const big = document.createElement("canvas");
   const small = document.createElement("canvas");
   const ar = (video.videoHeight || 9) / (video.videoWidth || 16);
-  const bw = Math.min(640, video.videoWidth || 640);
+  const bw = Math.min(512, video.videoWidth || 512);
   big.width = bw;
   big.height = Math.round(bw * ar);
-  small.width = 240;
-  small.height = Math.round(240 * ar);
+  small.width = 200;
+  small.height = Math.round(200 * ar);
   const bctx = big.getContext("2d");
   const sctx = small.getContext("2d");
   const out: CapturedFrame[] = [];
@@ -57,7 +78,7 @@ export async function captureFrames(src: string, start: number, end: number, n =
     await seek(video, t);
     bctx?.drawImage(video, 0, 0, big.width, big.height);
     sctx?.drawImage(video, 0, 0, small.width, small.height);
-    out.push({ t: t - start, dataUrl: big.toDataURL("image/jpeg", 0.75), thumb: small.toDataURL("image/jpeg", 0.6) });
+    out.push({ t: t - start, dataUrl: big.toDataURL("image/jpeg", 0.72), thumb: small.toDataURL("image/jpeg", 0.55) });
   }
   return out;
 }
@@ -65,6 +86,10 @@ export async function captureFrames(src: string, start: number, end: number, n =
 export class FootageError extends Error {}
 
 type LM = { x: number; y: number; z: number; visibility?: number };
+
+/** VIDEO-mode timestamps must increase across every call on the shared landmarker. */
+let clock = 0;
+const tick = (ms: number) => (clock += ms);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let landmarkerPromise: Promise<any> | null = null;
@@ -200,15 +225,32 @@ export async function extractMotion(
   if (Math.min(video.videoWidth, video.videoHeight) < 360)
     issues.push("The video resolution is low, so joint positions are less precise.");
 
+  // Quick pre-scan (2 per second): bail out early when no body can be tracked,
+  // e.g. underwater or horizontal swimming footage.
+  {
+    let hits = 0;
+    let n = 0;
+    for (let t = start; t <= end; t += 0.5, n++) {
+      if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+      await seek(video, t);
+      if (landmarker.detectForVideo(video, tick(500)).landmarks?.[0]) hits++;
+      opts.onProgress?.(0, "Looking for you in the video");
+    }
+    if (hits / Math.max(1, n) < 0.3)
+      throw new FootageError(
+        hits === 0
+          ? "The body tracker couldn't find a person in this video (common with underwater or side-lying swimming footage)."
+          : "The body tracker could only find you in a few moments of this video.",
+      );
+  }
+
   const count = Math.max(2, Math.round((end - start) * SAMPLE_FPS) + 1);
   const raw: ({ pose: Pose; vis: number[]; height: number } | null)[] = [];
-  let ts = 1;
   for (let i = 0; i < count; i++) {
     if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     const t = Math.min(end, start + i / SAMPLE_FPS);
     await seek(video, t);
-    ts += 34;
-    const res = landmarker.detectForVideo(video, ts);
+    const res = landmarker.detectForVideo(video, tick(34));
     if (res.worldLandmarks?.[0] && res.landmarks?.[0]) {
       const img = res.landmarks[0] as LM[];
       const ys = img.map((l) => l.y);
