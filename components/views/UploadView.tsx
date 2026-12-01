@@ -9,7 +9,7 @@ import { actions, FREE_LIMITS, overallConfidence, useStore } from "@/lib/store";
 import { resolveSkill } from "@/lib/resolve";
 import { phasesFromReference } from "@/lib/ingest";
 import { mirrorMotion, type Motion } from "@/lib/motion";
-import { captureFrames, extractMotion, FootageError } from "@/lib/pose";
+import { captureFrames, extractMotion, FootageError, framesFor } from "@/lib/pose";
 import { poseSummary, referenceSummary, requestAnalysis } from "@/lib/coachClient";
 import { VideoIngest, RECORDING_GUIDANCE } from "@/components/VideoIngest";
 import { IconBack, IconCheck } from "@/components/Icons";
@@ -159,17 +159,23 @@ export function UploadView() {
               let issues: string[] = [];
               try {
                 const r = await extractMotion(ctx.url, { ...ctx, hand, implement: sport.implement === "racquet" ? "racquet" : undefined });
+                if (r.confidence < 0.5) {
+                  // Probably tracking bystanders or noise; don't show or send it.
+                  throw new FootageError("Body tracking was too unreliable on this clip to rebuild your movement in 3D.");
+                }
                 motion = { ...r.motion, phases: reference ? phasesFromReference(r.motion, reference.motion, s.avatar) : r.motion.phases };
                 confidence = r.confidence;
                 issues = r.issues;
               } catch (e) {
-                if (!(e instanceof FootageError) || ctx.signal.aborted) throw e;
-                issues = [`3D reconstruction unavailable: ${e.message}`];
+                if (ctx.signal.aborted || (e as Error).name === "AbortError") throw e;
+                // Any tracking failure falls back to frames-only AI feedback.
+                const why = e instanceof FootageError ? e.message : "Body tracking failed on this clip.";
+                issues = [`3D reconstruction unavailable: ${why}`];
                 setNote("Couldn't track your body in 3D — the AI coach will review the video frames instead.");
               }
               // 2. Stills for the AI coach
               ctx.onProgress(1, "Capturing key frames");
-              const frames = await captureFrames(ctx.url, ctx.start, ctx.end, 8);
+              const frames = await captureFrames(ctx.url, ctx.start, ctx.end, framesFor(ctx.end - ctx.start));
               // 3. AI feedback (saved even if it fails, so the attempt isn't lost)
               ctx.onProgress(1, "AI coach is reviewing your technique");
               let analysis;

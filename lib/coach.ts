@@ -20,6 +20,10 @@ export const CoachAnalysisSchema = z.object({
       }),
     )
     .describe("Up to 4 fixes, most important first"),
+  skill_window: z
+    .object({ start: z.number(), end: z.number() })
+    .nullable()
+    .describe("Seconds (using the frame timestamps) where the skill is visible, or null if it isn't visible"),
   footage_feedback: z.string().describe("How to film better next time, or empty string if the footage was fine"),
   safety_note: z.string().describe("Brief safety caveat relevant to this skill, or empty string"),
 });

@@ -107,6 +107,19 @@ export function CoachPanel({
           </div>
           <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.25 }}>{analysis.headline}</div>
           <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5 }}>{analysis.summary}</p>
+          {analysis.skill_window && (
+            <span className="muted" style={{ fontSize: 13 }}>
+              Skill seen at {analysis.skill_window.start.toFixed(1)}–{analysis.skill_window.end.toFixed(1)}s of the analysed clip
+              {onJump && (
+                <>
+                  {" · "}
+                  <button type="button" onClick={() => onJump(analysis.skill_window!.start)} style={{ background: "none", border: 0, padding: 0, textDecoration: "underline", color: "inherit", fontSize: 13 }}>
+                    jump there
+                  </button>
+                </>
+              )}
+            </span>
+          )}
         </div>
       </div>
 

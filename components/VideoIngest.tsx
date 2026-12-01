@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FootageError, MAX_CLIP_SECONDS } from "@/lib/pose";
+import { FootageError, MAX_CLIP_SECONDS, filmstrip } from "@/lib/pose";
 import { IconUpload, IconWarn } from "./Icons";
 
 type Step = "source" | "trim" | "processing" | "error";
@@ -43,6 +43,20 @@ export function VideoIngest({
   const [formError, setFormError] = useState("");
   const abort = useRef<AbortController | null>(null);
   const previewRef = useRef<HTMLVideoElement>(null);
+  const [strip, setStrip] = useState<{ t: number; src: string }[]>([]);
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    if (!url || !videoDur) return;
+    let cancelled = false;
+    filmstrip(url, Math.min(24, Math.max(10, Math.round(videoDur)))).then(
+      (f) => !cancelled && setStrip(f),
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [url, videoDur]);
 
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
@@ -51,6 +65,8 @@ export function VideoIngest({
   const acceptBlob = (blob: Blob) => {
     if (url) URL.revokeObjectURL(url);
     const u = URL.createObjectURL(blob);
+    setStrip([]);
+    setVideoDur(0);
     setUrl(u);
     setStep("trim");
     setError("");
@@ -137,6 +153,8 @@ export function VideoIngest({
             playsInline
             muted
             style={{ width: "100%", maxHeight: 420, borderRadius: 20, background: "#140B2B" }}
+            onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
+            onSeeked={(e) => setNow(e.currentTarget.currentTime)}
             onLoadedMetadata={(e) => {
               const d = e.currentTarget.duration;
               const dd = Number.isFinite(d) ? d : 0;
@@ -152,10 +170,67 @@ export function VideoIngest({
             }}
           />
           {videoDur > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="label">Trim to just the movement — tap a frame to preview it</div>
+              <div style={{ display: "flex", gap: 2, overflowX: "auto", borderRadius: 12 }} role="group" aria-label="Video filmstrip">
+                {strip.length === 0 && <div className="muted" style={{ fontSize: 13, padding: "18px 0" }}>Loading filmstrip…</div>}
+                {strip.map((f) => {
+                  const inRange = f.t >= range[0] && f.t <= range[1];
+                  const current = Math.abs(f.t - now) <= videoDur / strip.length / 2;
+                  return (
+                    <button
+                      key={f.t}
+                      type="button"
+                      disabled={step === "processing"}
+                      onClick={() => {
+                        if (previewRef.current) previewRef.current.currentTime = f.t;
+                      }}
+                      aria-label={`Preview ${f.t.toFixed(1)} seconds${inRange ? ", inside the clip" : ""}`}
+                      style={{
+                        flex: "1 0 56px",
+                        padding: 0,
+                        border: current ? "3px solid #FFD60A" : "3px solid transparent",
+                        borderRadius: 8,
+                        background: "#140B2B",
+                        opacity: inRange ? 1 : 0.35,
+                        position: "relative",
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={f.src} alt="" style={{ width: "100%", display: "block", borderRadius: 5 }} />
+                      <span style={{ position: "absolute", left: 4, bottom: 2, fontSize: 10, fontWeight: 700, color: "#fff", textShadow: "0 0 3px #000" }}>
+                        {f.t.toFixed(1)}s
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={step === "processing" || now >= range[1] - 0.2}
+                  onClick={() => setRange([now, Math.min(range[1], now + MAX_CLIP_SECONDS)])}
+                >
+                  Start here ({now.toFixed(1)}s)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={step === "processing" || now <= range[0] + 0.2}
+                  onClick={() => setRange([Math.max(range[0], now - MAX_CLIP_SECONDS), now])}
+                >
+                  End here ({now.toFixed(1)}s)
+                </button>
+                <span className="muted" style={{ fontSize: 13 }}>
+                  Pause the video where the movement starts and ends, or use the sliders.
+                </span>
+              </div>
+            </div>
+          )}
+          {videoDur > 0 && (
             <fieldset disabled={step === "processing"} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-              <legend className="label" style={{ marginBottom: 6 }}>
-                Trim to one repetition
-              </legend>
+              <legend className="sr-only">Trim range</legend>
               <label className="field">
                 <span style={{ fontSize: 13 }}>Start · {range[0].toFixed(2)}s</span>
                 <input
