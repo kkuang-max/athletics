@@ -94,7 +94,7 @@ export async function POST(request: Request) {
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { effort: "high", format: betaZodOutputFormat(CoachAnalysisSchema) },
+      output_config: { effort: "medium", format: betaZodOutputFormat(CoachAnalysisSchema) },
       system: SYSTEM,
       messages: [
         {
