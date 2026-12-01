@@ -21,7 +21,7 @@ export function UploadView() {
   const search = useSearchParams();
   const fromLibrary = LIBRARY.find((m) => m.id === search.get("skill"));
   const [sportId, setSportId] = useState<string | null>(fromLibrary ? "tennis" : search.get("sport"));
-  const [skill, setSkill] = useState<string>(fromLibrary?.name ?? "");
+  const [skill, setSkill] = useState<string>(fromLibrary?.name ?? search.get("name") ?? "");
   const [other, setOther] = useState("");
   const [goal, setGoal] = useState("");
   const [note, setNote] = useState("");
