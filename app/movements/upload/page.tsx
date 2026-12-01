@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { RecordView } from "@/components/views/RecordView";
+import { UploadView } from "@/components/views/UploadView";
 
-export const metadata: Metadata = { title: "Record attempt" };
+export const metadata: Metadata = { title: "Upload a video" };
 
 export default function Page() {
   return (
     <Suspense>
-      <RecordView />
+      <UploadView />
     </Suspense>
   );
 }

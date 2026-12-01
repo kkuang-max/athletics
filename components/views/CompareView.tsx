@@ -14,14 +14,17 @@ export function CompareView({ id }: { id: string }) {
   if (!s.hydrated) return <Loading />;
   const attempt = s.attempts.find((a) => a.id === id);
   if (!attempt) return <NotFound what="attempt" href="/movements" label="My movements" />;
+  const motion = attempt.motion;
+  if (!motion || !resolveSkill(attempt.skillId, s))
+    return <NotFound what="comparison" href={`/movements/${attempt.id}`} label="Back to attempt" />;
 
   // MC-01: choose what to compare against — a reference movement or an earlier attempt (PT-03).
   const vs = search.get("vs") ?? attempt.skillId;
-  const vsAttempt = s.attempts.find((a) => a.id === vs && a.id !== attempt.id);
+  const vsAttempt = s.attempts.find((a) => a.id === vs && a.id !== attempt.id && a.motion);
   const skill = resolveSkill(vsAttempt ? attempt.skillId : vs, s) ?? resolveSkill(attempt.skillId, s);
   if (!skill) return <NotFound what="reference movement" href="/explore" label="Explore movements" />;
 
-  const otherAttempts = s.attempts.filter((a) => a.skillId === attempt.skillId && a.id !== attempt.id);
+  const otherAttempts = s.attempts.filter((a) => a.skillId === attempt.skillId && a.id !== attempt.id && a.motion);
   const picker = (
     <>
       <label htmlFor="vs" className="sr-only">
@@ -61,16 +64,16 @@ export function CompareView({ id }: { id: string }) {
       back={{ href: `/movements/${attempt.id}`, label: `Attempt ${attempt.number}` }}
       avatar={s.avatar}
       you={{
-        motion: attempt.motion,
+        motion,
         title: `You · #${attempt.number}`,
-        subtitle: `${attempt.motion.source === "estimated" ? "Estimated from video" : "Recorded"} · ${pct}%`,
+        subtitle: `${motion.source === "estimated" ? "Estimated from video" : "Recorded"} · ${pct}%`,
         mirrorToAvatar: false,
       }}
       other={
         vsAttempt
           ? {
               kind: "attempt",
-              motion: vsAttempt.motion,
+              motion: vsAttempt.motion!,
               title: `You · #${vsAttempt.number}`,
               subtitle: `Earlier attempt · ${Math.round(vsAttempt.confidence * 100)}%`,
               mirrorToAvatar: false,
@@ -86,7 +89,7 @@ export function CompareView({ id }: { id: string }) {
       initialPhase={resolveSkill(attempt.skillId, s)?.previewPhase}
       referencePicker={picker}
       onAddNote={(text, ctx) => actions.addNote(attempt.id, { text, t: ctx.t, phase: ctx.phase })}
-      practiceHref={`/movements/record?skill=${attempt.skillId}`}
+      practiceHref={`/movements/upload?skill=${attempt.skillId}`}
     />
   );
 }

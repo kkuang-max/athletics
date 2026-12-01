@@ -22,7 +22,7 @@ export function ExploreView() {
     <main className="page">
       <div className="title-row">
         <div>
-          <div className="label">{s.profile.sport} · movement library</div>
+          <div className="label">Tennis · 3D reference library</div>
           <h1 className="e-x h1">Explore</h1>
         </div>
         <Link href="/explore/upload" className="btn btn-sm btn-outline">
@@ -86,6 +86,7 @@ export function ExploreView() {
       </section>
       <p className="muted" style={{ fontSize: 12, margin: 0 }}>
         Library movements are generated references — one way to perform each skill, retargeted to your body proportions. Hover a card to play it.
+        The 3D library covers tennis for now; for other sports, <Link href="/movements/upload">upload a video</Link> to get AI feedback.
       </p>
     </main>
   );

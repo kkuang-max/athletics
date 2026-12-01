@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { actions, useStore } from "@/lib/store";
 import { resolveSkill } from "@/lib/resolve";
 import { MovementStudio } from "@/components/MovementStudio";
-import { IconBookmark, IconLock, IconRecord, IconTrash } from "@/components/Icons";
+import { IconBookmark, IconLock, IconUpload, IconTrash } from "@/components/Icons";
 import { Loading, NotFound } from "./common";
 
 export function ReferenceView({ id }: { id: string }) {
@@ -93,7 +93,7 @@ export function ReferenceView({ id }: { id: string }) {
           high-load.
         </p>
       )}
-      cta={{ href: `/movements/record?skill=${skill.id}`, label: "Record an attempt", icon: <IconRecord size={18} /> }}
+      cta={{ href: `/movements/upload?skill=${skill.id}`, label: "Upload your attempt", icon: <IconUpload size={18} /> }}
     />
   );
 }

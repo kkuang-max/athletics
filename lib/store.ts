@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { DEFAULT_AVATAR, type Avatar } from "./skeleton";
 import { mirrorMotion, type Motion } from "./motion";
 import { sampleServeAttempt, type Category } from "./library";
+import type { CoachAnalysis } from "./coach";
 
 /**
  * Local-first persistence. Everything lives in this browser's localStorage:
@@ -15,11 +16,22 @@ export type Note = { id: string; text: string; t?: number; phase?: string; creat
 
 export type Attempt = {
   id: string;
-  /** Library movement id or custom reference id this attempt practises. */
+  /**
+   * Library movement id or custom reference id when a 3D reference exists,
+   * otherwise `${sportId}:${skill-slug}`.
+   */
   skillId: string;
+  sport?: string;
+  skillName?: string;
   number: number;
   createdAt: number;
-  motion: Motion;
+  /** Reconstructed 3D motion; absent when pose estimation couldn't track the athlete. */
+  motion?: Motion;
+  /** Small stills from the clip (kept for the AI coach and the history list). */
+  frames?: { t: number; src: string }[];
+  analysis?: CoachAnalysis;
+  analysisError?: string;
+  analyzedAt?: number;
   /** Overall reconstruction confidence 0..1. */
   confidence: number;
   issues: string[];
@@ -63,7 +75,7 @@ export const INITIAL_STATE: State = {
   version: 1,
   profile: {
     onboarded: false,
-    sport: "Tennis",
+    sport: "tennis",
     experience: "",
     goals: [],
     plan: "free",
@@ -93,7 +105,11 @@ function load() {
       state = {
         ...INITIAL_STATE,
         ...parsed,
-        profile: { ...INITIAL_STATE.profile, ...parsed.profile },
+        profile: {
+          ...INITIAL_STATE.profile,
+          ...parsed.profile,
+          sport: (parsed.profile?.sport ?? "tennis").toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        },
         avatar: { ...DEFAULT_AVATAR, ...parsed.avatar },
       };
     }
@@ -173,6 +189,18 @@ export const actions = {
     setState((st) => ({ ...st, attempts: [attempt, ...st.attempts] }));
     return attempt;
   },
+  setAnalysis(id: string, result: { analysis: CoachAnalysis } | { error: string }) {
+    setState((s) => ({
+      ...s,
+      attempts: s.attempts.map((a) =>
+        a.id === id
+          ? "analysis" in result
+            ? { ...a, analysis: result.analysis, analysisError: undefined, analyzedAt: Date.now() }
+            : { ...a, analysisError: result.error }
+          : a,
+      ),
+    }));
+  },
   deleteAttempt(id: string) {
     setState((s) => ({ ...s, attempts: s.attempts.filter((a) => a.id !== id) }));
   },
@@ -232,6 +260,8 @@ export const actions = {
       const motion = lefty ? mirrorMotion(raw) : raw;
       const a = actions.addAttempt({
         skillId: "flat-serve",
+        sport: "tennis",
+        skillName: "Flat serve",
         motion,
         confidence: overallConfidence(motion),
         issues: unc

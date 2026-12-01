@@ -31,8 +31,36 @@ export type ExtractResult = {
   motion: Motion;
   confidence: number;
   issues: string[];
-  thumbnails: string[];
 };
+
+export type CapturedFrame = { t: number; dataUrl: string; thumb: string };
+
+/**
+ * Grab `n` evenly spaced stills from the trimmed clip: a larger JPEG for the
+ * AI coach (not stored) and a small thumbnail kept with the attempt.
+ */
+export async function captureFrames(src: string, start: number, end: number, n = 8): Promise<CapturedFrame[]> {
+  const video = await loadVideo(src);
+  const big = document.createElement("canvas");
+  const small = document.createElement("canvas");
+  const ar = (video.videoHeight || 9) / (video.videoWidth || 16);
+  const bw = Math.min(640, video.videoWidth || 640);
+  big.width = bw;
+  big.height = Math.round(bw * ar);
+  small.width = 240;
+  small.height = Math.round(240 * ar);
+  const bctx = big.getContext("2d");
+  const sctx = small.getContext("2d");
+  const out: CapturedFrame[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = start + ((end - start) * (i + 0.5)) / n;
+    await seek(video, t);
+    bctx?.drawImage(video, 0, 0, big.width, big.height);
+    sctx?.drawImage(video, 0, 0, small.width, small.height);
+    out.push({ t: t - start, dataUrl: big.toDataURL("image/jpeg", 0.75), thumb: small.toDataURL("image/jpeg", 0.6) });
+  }
+  return out;
+}
 
 export class FootageError extends Error {}
 
@@ -174,12 +202,6 @@ export async function extractMotion(
 
   const count = Math.max(2, Math.round((end - start) * SAMPLE_FPS) + 1);
   const raw: ({ pose: Pose; vis: number[]; height: number } | null)[] = [];
-  const thumbs: string[] = [];
-  const canvas = document.createElement("canvas");
-  const tw = 96;
-  canvas.width = tw;
-  canvas.height = Math.round((tw * video.videoHeight) / (video.videoWidth || 1)) || 128;
-  const ctx = canvas.getContext("2d");
   let ts = 1;
   for (let i = 0; i < count; i++) {
     if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
@@ -192,10 +214,6 @@ export async function extractMotion(
       const ys = img.map((l) => l.y);
       raw.push({ ...toPose(res.worldLandmarks[0] as LM[], img), height: Math.max(...ys) - Math.min(...ys) });
     } else raw.push(null);
-    if (ctx && i % Math.max(1, Math.floor(count / 8)) === 0 && thumbs.length < 8) {
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      thumbs.push(canvas.toDataURL("image/jpeg", 0.6));
-    }
     opts.onProgress?.((i + 1) / count, "Detecting body landmarks");
   }
 
@@ -267,5 +285,5 @@ export async function extractMotion(
   };
   const mean = conf.reduce((s, c) => s + c, 0) / count;
   const worstMean = jointConf.reduce((s, jc) => s + Math.min(...jc), 0) / count;
-  return { motion, confidence: Math.round(((mean + worstMean) / 2) * 100) / 100, issues, thumbnails: thumbs };
+  return { motion, confidence: Math.round(((mean + worstMean) / 2) * 100) / 100, issues };
 }

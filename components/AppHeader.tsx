@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { IconRecord } from "./Icons";
+import { IconUpload } from "./Icons";
 
 const NAV = [
   { href: "/", label: "Home", match: (p: string) => p === "/" },
@@ -26,8 +26,8 @@ export function AppHeader() {
           </Link>
         ))}
       </nav>
-      <Link href="/movements/record" className="btn btn-sm">
-        <IconRecord size={18} /> Record attempt
+      <Link href="/movements/upload" className="btn btn-sm">
+        <IconUpload size={18} /> Upload video
       </Link>
     </header>
   );

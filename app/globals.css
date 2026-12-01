@@ -410,3 +410,9 @@ input[type="range"] {
     animation: none !important;
   }
 }
+
+/* Tailwind preflight removes bullets; restore them for content lists that don't set their own style. */
+main ul:not([style*="list-style"]),
+main ol:not([style*="list-style"]) {
+  list-style: revert;
+}
