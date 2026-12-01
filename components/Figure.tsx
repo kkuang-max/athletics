@@ -1,0 +1,409 @@
+import {
+  J,
+  LIMBS,
+  type BodyPart,
+  type JointName,
+  type Pose,
+  pelvisOf,
+  project,
+  racquetOf,
+  partOf,
+  jointAngles,
+} from "@/lib/skeleton";
+
+export type FigureVariant = "avatar" | "skeleton" | "you" | "ghost" | "mini";
+
+type Props = {
+  pose: Pose;
+  hand: "r" | "l";
+  height: number; // avatar height in DU (for proportional stroke widths)
+  yaw?: number;
+  variant?: FigureVariant;
+  color?: string;
+  build?: number;
+  racquet?: boolean;
+  isolate?: BodyPart;
+  /** Per-joint confidence, 0..1. Low-confidence limbs are drawn dashed. */
+  jointConf?: number[];
+  highlight?: JointName | null;
+  showAngles?: boolean;
+  background?: string;
+};
+
+type El = { depth: number; node: React.ReactNode; key: string };
+
+const LOW = 0.6;
+
+export function Figure({
+  pose,
+  hand,
+  height,
+  yaw = 0,
+  variant = "avatar",
+  color = "#E9E4F7",
+  build = 1,
+  racquet = false,
+  isolate = "full",
+  jointConf,
+  highlight,
+  showAngles = false,
+  background = "#1C1038",
+}: Props) {
+  const k = height / 262.5;
+  const P = pose.map((v) => project(v, yaw));
+  const pelvis = project(pelvisOf(pose), yaw);
+  const pt = (j: JointName) => P[J[j]];
+  const inPart = (j: JointName) => partOf(j, hand).includes(isolate);
+  const fade = (a: JointName, b: JointName) => (isolate === "full" || (inPart(a) && inPart(b)) ? 1 : 0.18);
+  const low = (a: JointName, b?: JointName) =>
+    !!jointConf && (jointConf[J[a]] < LOW || (b ? jointConf[J[b]] < LOW : false));
+  const els: El[] = [];
+
+  const stroke =
+    variant === "you" ? "#FF7A2F" : variant === "ghost" ? "#6EA8FF" : variant === "mini" ? "#140B2B" : color;
+
+  if (variant === "avatar") {
+    const limbW = 11 * k * build;
+    // torso
+    const torso = [pt("rSh"), pt("lSh"), pt("lHip"), pt("rHip")];
+    els.push({
+      key: "torso",
+      depth: (torso.reduce((s, p) => s + p.d, 0) / 4) - 4,
+      node: (
+        <polygon
+          points={torso.map((p) => `${p.x},${p.y}`).join(" ")}
+          fill={color}
+          stroke={color}
+          strokeWidth={10 * k * build}
+          strokeLinejoin="round"
+          opacity={isolate === "full" || isolate === "trunk" ? 1 : 0.18}
+        />
+      ),
+    });
+    const shMid = { x: (pt("rSh").x + pt("lSh").x) / 2, y: (pt("rSh").y + pt("lSh").y) / 2 };
+    els.push({
+      key: "neck",
+      depth: pt("neck").d - 3,
+      node: (
+        <line
+          x1={pt("neck").x}
+          y1={pt("neck").y}
+          x2={shMid.x}
+          y2={shMid.y}
+          stroke={color}
+          strokeWidth={10 * k * build}
+          strokeLinecap="round"
+          opacity={isolate === "full" || isolate === "trunk" ? 1 : 0.18}
+        />
+      ),
+    });
+    for (const [a, b] of LIMBS) {
+      const pa = pt(a);
+      const pb = pt(b);
+      const uncertain = low(a, b);
+      els.push({
+        key: `${a}-${b}`,
+        depth: (pa.d + pb.d) / 2,
+        node: (
+          <g opacity={fade(a, b)}>
+            <line
+              x1={pa.x}
+              y1={pa.y}
+              x2={pb.x}
+              y2={pb.y}
+              stroke={color}
+              strokeOpacity={uncertain ? 0.4 : 1}
+              strokeWidth={limbW}
+              strokeLinecap="round"
+            />
+            {uncertain && (
+              <line
+                x1={pa.x}
+                y1={pa.y}
+                x2={pb.x}
+                y2={pb.y}
+                stroke="#FFD60A"
+                strokeWidth={1.5}
+                strokeDasharray="3 4"
+                strokeLinecap="round"
+              />
+            )}
+            {/elbow|El|Knee/.test(b) && <circle cx={pb.x} cy={pb.y} r={2.5 * k} fill="#1C1038" opacity={0.55} />}
+          </g>
+        ),
+      });
+    }
+    const h = pt("head");
+    els.push({
+      key: "head",
+      depth: h.d,
+      node: (
+        <circle
+          cx={h.x}
+          cy={h.y}
+          r={14 * k}
+          fill={color}
+          opacity={isolate === "full" || isolate === "trunk" ? (low("head") ? 0.5 : 1) : 0.18}
+        />
+      ),
+    });
+  } else {
+    // line-art variants: skeleton / you / ghost / mini
+    const ghost = variant === "ghost";
+    const w = variant === "mini" ? 3 : 3;
+    const segs: [JointName | "pelvis", JointName | "pelvis"][] = [
+      ...LIMBS,
+      ["neck", "rSh"],
+      ["neck", "lSh"],
+      ["rHip", "lHip"],
+      ["neck", "pelvis"],
+    ];
+    const at = (j: JointName | "pelvis") => (j === "pelvis" ? pelvis : pt(j));
+    if (ghost) {
+      const torso = [pt("rSh"), pt("lSh"), pt("lHip"), pt("rHip")];
+      els.push({
+        key: "gtorso",
+        depth: -999,
+        node: (
+          <polygon
+            points={torso.map((p) => `${p.x},${p.y}`).join(" ")}
+            fill={stroke}
+            fillOpacity={0.18}
+            stroke={stroke}
+            strokeWidth={2}
+            strokeDasharray="5 4"
+            strokeLinejoin="round"
+            opacity={isolate === "full" || isolate === "trunk" ? 1 : 0.25}
+          />
+        ),
+      });
+    }
+    for (const [a, b] of segs) {
+      if (ghost && (a === "neck" || b === "pelvis" || (a === "rHip" && b === "lHip"))) continue;
+      const pa = at(a);
+      const pb = at(b);
+      const ja = (a === "pelvis" ? "rHip" : a) as JointName;
+      const jb = (b === "pelvis" ? "rHip" : b) as JointName;
+      const uncertain = low(ja, jb);
+      els.push({
+        key: `${a}-${b}`,
+        depth: (pa.d + pb.d) / 2,
+        node: ghost ? (
+          <g opacity={fade(ja, jb)}>
+            <line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} stroke={stroke} strokeOpacity={0.22} strokeWidth={13 * k} strokeLinecap="round" />
+            <line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} stroke={stroke} strokeWidth={2} strokeDasharray="5 4" strokeLinecap="round" />
+          </g>
+        ) : (
+          <line
+            x1={pa.x}
+            y1={pa.y}
+            x2={pb.x}
+            y2={pb.y}
+            stroke={stroke}
+            strokeWidth={w}
+            strokeLinecap="round"
+            strokeDasharray={uncertain ? "4 4" : undefined}
+            opacity={fade(ja, jb) * (uncertain ? 0.6 : 1)}
+          />
+        ),
+      });
+    }
+    const h = pt("head");
+    els.push({
+      key: "head",
+      depth: h.d,
+      node: ghost ? (
+        <circle cx={h.x} cy={h.y} r={14 * k} fill={stroke} fillOpacity={0.18} stroke={stroke} strokeWidth={2} strokeDasharray="5 4" />
+      ) : (
+        <circle cx={h.x} cy={h.y} r={13 * k} fill="none" stroke={stroke} strokeWidth={w} opacity={fade("head", "neck")} />
+      ),
+    });
+    if (!ghost) {
+      const dotFill = variant === "mini" ? "#F4F2F8" : variant === "skeleton" ? "#FFFFFF" : background;
+      (["rSh", "lSh", "rEl", "lEl", "rWr", "lWr", "rHip", "lHip", "rKnee", "lKnee", "rAnk", "lAnk", "neck"] as JointName[]).forEach(
+        (j) => {
+          const p = pt(j);
+          els.push({
+            key: `dot-${j}`,
+            depth: p.d + 0.5,
+            node: (
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r={4}
+                fill={dotFill}
+                stroke={variant === "skeleton" ? "#1C1038" : stroke}
+                strokeWidth={2.5}
+                opacity={fade(j, j) * (low(j) ? 0.5 : 1)}
+              />
+            ),
+          });
+        },
+      );
+    }
+  }
+
+  if (racquet) {
+    const r = racquetOf(pose, hand, { height });
+    const g = project(r.grip, yaw);
+    const th = project(r.throat, yaw);
+    const c = project(r.center, yaw);
+    const dx = c.x - g.x;
+    const dy = c.y - g.y;
+    const l2 = Math.hypot(dx, dy) / ((r.center[0] - r.grip[0]) ** 2 + (r.center[1] - r.grip[1]) ** 2 + (r.center[2] - r.grip[2]) ** 2) ** 0.5;
+    const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+    const ghost = variant === "ghost";
+    const sw = variant === "avatar" ? 3.5 * k : 2.5;
+    const dash = ghost ? "4 3" : undefined;
+    els.push({
+      key: "racquet",
+      depth: c.d + 1,
+      node: (
+        <g opacity={isolate === "full" || isolate === "arm" ? 1 : 0.18}>
+          <line x1={g.x} y1={g.y} x2={th.x} y2={th.y} stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeDasharray={dash} />
+          <ellipse
+            cx={c.x}
+            cy={c.y}
+            rx={Math.max(0.3, l2) * r.rx}
+            ry={r.ry}
+            transform={`rotate(${ang} ${c.x} ${c.y})`}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={sw}
+            strokeDasharray={dash}
+          />
+        </g>
+      ),
+    });
+  }
+
+  els.sort((a, b) => a.depth - b.depth);
+
+  let angleEls: React.ReactNode = null;
+  if (showAngles) {
+    const ang = jointAngles(pose, hand);
+    const o = hand === "r" ? "l" : "r";
+    const items: [JointName, number][] = [
+      [`${hand}El` as JointName, ang.elbow],
+      [`${o}Knee` as JointName, ang.frontKnee],
+    ];
+    angleEls = items.map(([j, v]) => {
+      const p = pt(j);
+      const left = p.x < 100;
+      return (
+        <g key={j} aria-hidden="true">
+          <circle cx={p.x} cy={p.y} r={9} fill="none" stroke="#FFD60A" strokeWidth={1.2} strokeDasharray="2 2" />
+          <rect x={left ? p.x - 40 : p.x + 12} y={p.y - 8} width={28} height={16} rx={8} fill="#FFD60A" />
+          <text
+            x={left ? p.x - 26 : p.x + 26}
+            y={p.y + 4}
+            textAnchor="middle"
+            fontSize={10}
+            fontWeight={700}
+            fill="#140B2B"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {Math.round(v)}°
+          </text>
+        </g>
+      );
+    });
+  }
+
+  const hl = highlight ? pt(highlight) : null;
+  return (
+    <g>
+      {els.map((e) => (
+        <g key={e.key}>{e.node}</g>
+      ))}
+      {hl && <circle cx={hl.x} cy={hl.y} r={12} fill="none" stroke="#FFD60A" strokeWidth={2} />}
+      {angleEls}
+    </g>
+  );
+}
+
+/** Dashed trajectory of the racquet head (or hitting wrist) across a clip. */
+export function Trajectory({
+  poses,
+  hand,
+  height,
+  yaw,
+  racquet,
+  color = "#FFD60A",
+  dash = "3 5",
+  upTo,
+}: {
+  poses: Pose[];
+  hand: "r" | "l";
+  height: number;
+  yaw: number;
+  racquet: boolean;
+  color?: string;
+  dash?: string;
+  upTo?: number;
+}) {
+  const step = Math.max(1, Math.floor(poses.length / 90));
+  const pts: string[] = [];
+  const last = upTo === undefined ? poses.length - 1 : Math.min(poses.length - 1, upTo);
+  for (let i = 0; i <= last; i += step) {
+    const p = racquet ? racquetOf(poses[i], hand, { height }).center : poses[i][J[`${hand}Wr`]];
+    const q = project(p, yaw);
+    pts.push(`${q.x.toFixed(1)},${q.y.toFixed(1)}`);
+  }
+  if (pts.length < 2) return null;
+  return (
+    <polyline
+      points={pts.join(" ")}
+      fill="none"
+      stroke={color}
+      strokeWidth={2}
+      strokeDasharray={dash}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={0.9}
+    />
+  );
+}
+
+export function Ground() {
+  return (
+    <g aria-hidden="true">
+      <ellipse cx="100" cy="284" rx="92" ry="16" fill="none" stroke="#B7A9E0" strokeOpacity="0.5" strokeWidth="1.2" />
+      <ellipse cx="100" cy="284" rx="56" ry="9" fill="none" stroke="#B7A9E0" strokeOpacity="0.4" strokeWidth="1" />
+      <line x1="8" y1="284" x2="192" y2="284" stroke="#B7A9E0" strokeOpacity="0.3" strokeWidth="1" />
+      <line x1="100" y1="268" x2="100" y2="300" stroke="#B7A9E0" strokeOpacity="0.3" strokeWidth="1" />
+    </g>
+  );
+}
+
+/** Small static preview used in thumbnails and library cards. */
+export function MiniFigure({
+  pose,
+  hand,
+  height,
+  width = 28,
+  h = 44,
+  racquet = false,
+  dark = false,
+}: {
+  pose: Pose;
+  hand: "r" | "l";
+  height: number;
+  width?: number;
+  h?: number;
+  racquet?: boolean;
+  dark?: boolean;
+}) {
+  const top = 284 - height * 1.45;
+  return (
+    <svg viewBox={`-20 ${top} 240 ${284 - top + 6}`} width={width} height={h} aria-hidden="true" style={{ display: "block" }}>
+      <Figure
+        pose={pose}
+        hand={hand}
+        height={height}
+        variant={dark ? "avatar" : "mini"}
+        racquet={racquet}
+      />
+    </svg>
+  );
+}
