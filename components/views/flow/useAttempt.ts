@@ -6,7 +6,8 @@ import { movementFor, type Movement } from "@/lib/catalog";
 import { computeMeasures, type MeasureResult } from "@/lib/measures";
 import { evenStages } from "@/lib/stages";
 import { duration, type Motion, type Phase } from "@/lib/motion";
-import { getLibraryMovement } from "@/lib/library";
+import { getModel } from "@/lib/catalog";
+import { sourcesFor } from "@/lib/research";
 
 export type AttemptCtx = {
   attempt: Attempt;
@@ -18,6 +19,10 @@ export type AttemptCtx = {
   aspect: number;
   hrefs: Record<number, string>;
   libMotion: Motion | null;
+  /** Curated reference (tennis) vs illustrative hand-posed model. */
+  modelCurated: boolean;
+  /** Published ranges back this movement's measures. */
+  sourced: boolean;
   previous: Attempt | null;
 };
 
@@ -48,7 +53,7 @@ export function useAttempt(id: string) {
           : evenStages(movement.stages, dur);
     const measures = attempt.measures ?? (attempt.motion ? computeMeasures(attempt.motion, movement, stages) : []);
     const base = `/movements/${attempt.id}`;
-    const lib = movement.libraryId ? getLibraryMovement(movement.libraryId) : null;
+    const model = getModel(movement);
     const same = s.attempts
       .filter((a) => (a.movementId ?? a.skillId) === (attempt.movementId ?? attempt.skillId) && a.createdAt < attempt.createdAt)
       .sort((a, b) => b.createdAt - a.createdAt);
@@ -61,7 +66,9 @@ export function useAttempt(id: string) {
       fps,
       aspect: attempt.motion?.aspect ?? (attempt.video ? attempt.video.width / (attempt.video.height || 1) : 16 / 9),
       hrefs: { 0: `/analyze?movement=${movement.id}`, 1: `/analyze/video?movement=${movement.id}`, 2: base, 3: `${base}/technique`, 4: `${base}/compare`, 5: `${base}/report` },
-      libMotion: lib?.motion ?? null,
+      libMotion: model?.motion ?? null,
+      modelCurated: !!model?.curated,
+      sourced: sourcesFor(movement.id).length > 0,
       previous: same[0] ?? null,
     } as AttemptCtx;
   }, [s.attempts, id]);

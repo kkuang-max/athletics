@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { type Camera, DEFAULT_CAMERA, GROUND_Y } from "@/lib/skeleton";
+import { type Camera, DEFAULT_CAMERA, GROUND_Y, CENTER_X } from "@/lib/skeleton";
 import { Ground } from "./Figure";
 
 type Props = {
@@ -15,22 +15,44 @@ type Props = {
   /** Rendered as HTML overlay on top of the stage. */
   overlay?: React.ReactNode;
   style?: React.CSSProperties;
-  ground?: "rings" | "shadow";
+  ground?: "rings" | "shadow" | "none";
+  /** Frame this box instead of the default standing-figure box (e.g. a horizontal swimmer). */
+  fit?: Fit;
 };
+
+export type Fit = { minX: number; maxX: number; minY: number; maxY: number };
+
+/** A box that contains every frame of a motion, or undefined when the default framing works. */
+export function fitFor(poses: [number, number, number][][], avatarHeight: number): Fit | undefined {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of poses)
+    for (const v of p) {
+      const r = Math.hypot(v[0] - CENTER_X, v[2]); // any yaw
+      minX = Math.min(minX, CENTER_X - r);
+      maxX = Math.max(maxX, CENTER_X + r);
+      minY = Math.min(minY, v[1]);
+      maxY = Math.max(maxY, v[1]);
+    }
+  const top = GROUND_Y - avatarHeight * 1.32;
+  if (minX >= -10 && maxX <= 210 && minY >= top && maxY <= GROUND_Y + 10) return undefined;
+  const pad = 30;
+  return { minX: minX - pad, maxX: maxX + pad, minY: minY - pad - 20, maxY: Math.max(maxY + pad, GROUND_Y + 18) };
+}
 
 /**
  * The dark 3D viewport. Drag to rotate, shift-drag (or two fingers) to pan,
  * wheel / pinch to zoom. Arrow keys rotate, +/- zoom, 0 resets when focused.
  */
-export function Stage({ camera, onCamera, avatarHeight, height = 580, ariaLabel, children, overlay, style, ground = "rings" }: Props) {
+export function Stage({ camera, onCamera, avatarHeight, height = 580, ariaLabel, children, overlay, style, ground = "rings", fit }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; cam: Camera; pan: boolean } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; zoom: number } | null>(null);
 
-  const top = GROUND_Y - avatarHeight * 1.32;
-  const vbH = GROUND_Y + 18 - top;
-  const vbW = 240;
+  const top = fit ? fit.minY : GROUND_Y - avatarHeight * 1.32;
+  const vbH = fit ? fit.maxY - fit.minY : GROUND_Y + 18 - top;
+  const vbW = fit ? Math.max(240, fit.maxX - fit.minX) : 240;
+  const vbX = fit ? (fit.minX + fit.maxX) / 2 - vbW / 2 : 100 - vbW / 2;
   const clampZoom = (z: number) => Math.max(0.6, Math.min(3.5, z));
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -97,8 +119,8 @@ export function Stage({ camera, onCamera, avatarHeight, height = 580, ariaLabel,
   };
 
   // zoom around the figure's centre of mass (roughly hip height)
-  const cx = 100;
-  const cy = GROUND_Y - avatarHeight * 0.5;
+  const cx = fit ? (fit.minX + fit.maxX) / 2 : 100;
+  const cy = fit ? (fit.minY + fit.maxY) / 2 : GROUND_Y - avatarHeight * 0.5;
   const t = `translate(${camera.panX} ${camera.panY}) translate(${cx} ${cy}) scale(${camera.zoom}) translate(${-cx} ${-cy})`;
 
   return (
@@ -119,14 +141,14 @@ export function Stage({ camera, onCamera, avatarHeight, height = 580, ariaLabel,
       onContextMenu={(e) => e.preventDefault()}
     >
       <svg
-        viewBox={`${100 - vbW / 2} ${top} ${vbW} ${vbH}`}
-        preserveAspectRatio="xMidYMax meet"
+        viewBox={`${vbX} ${top} ${vbW} ${vbH}`}
+        preserveAspectRatio={fit ? "xMidYMid meet" : "xMidYMax meet"}
         style={{ position: "absolute", left: 0, right: 0, bottom: 14, width: "100%", height: "calc(100% - 14px)", cursor: "grab" }}
         role="img"
         aria-label={ariaLabel}
       >
         <g transform={t}>
-          {ground === "rings" ? <Ground /> : <ellipse cx="100" cy="284" rx="44" ry="6" fill="#000" opacity="0.18" />}
+          {ground === "rings" ? <Ground /> : ground === "shadow" ? <ellipse cx="100" cy="284" rx="44" ry="6" fill="#000" opacity="0.18" /> : null}
           {children}
         </g>
       </svg>

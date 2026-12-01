@@ -2,13 +2,11 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { SPORTS, type Movement } from "@/lib/catalog";
-import { getLibraryMovement } from "@/lib/library";
+import { SPORTS, getModel, type Movement } from "@/lib/catalog";
 import { rangeFor } from "@/lib/research";
 import { useStore } from "@/lib/store";
-import { boneLengths, type Avatar } from "@/lib/skeleton";
-import { poseAt, retargetMotion } from "@/lib/motion";
-import { Figure } from "@/components/Figure";
+import type { Avatar } from "@/lib/skeleton";
+import { ModelThumb } from "@/components/ModelThumb";
 import { IconSearch } from "@/components/Icons";
 import { Loading } from "./common";
 
@@ -60,7 +58,7 @@ export function ExploreView() {
           </div>
           <div style={{ display: "flex", gap: 28 }}>
             <Stat n={single.movements.length} label="movements" />
-            <Stat n={single.movements.filter((m) => m.libraryId).length} label="3D models" />
+            <Stat n={single.movements.filter((m) => getModel(m)).length} label="3D models" />
             <Stat n={single.movements.reduce((c, m) => c + m.measures.filter((x) => rangeFor(m.id, x.key)).length, 0)} label="sourced ranges" />
           </div>
         </div>
@@ -96,10 +94,8 @@ function Stat({ n, label }: { n: number; label: string }) {
 }
 
 function MovementCard({ m, avatar }: { m: Movement; avatar: Avatar }) {
-  const lib = m.libraryId ? getLibraryMovement(m.libraryId) : null;
-  const bl = boneLengths(avatar);
-  const model = lib ? retargetMotion(lib.motion, avatar, { matchHand: true }) : null;
-  const t = lib?.motion.phases.find((p) => p.name === (m.variantOf === "serve" ? "Cocking" : lib.previewPhase))?.t ?? 0;
+  const model = getModel(m);
+  const t = model ? (model.motion.phases.find((p) => p.name === (m.variantOf === "serve" ? "Cocking" : PREVIEW[m.sport] ?? "")) ?? model.motion.phases[Math.floor(model.motion.phases.length / 2)]).t : 0;
   const href = `/explore/${encodeURIComponent(m.id)}`;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -107,36 +103,23 @@ function MovementCard({ m, avatar }: { m: Movement; avatar: Avatar }) {
         <span className="tag-dark" style={{ left: 12, top: 12, background: "rgba(255,255,255,0.14)" }}>
           {m.camera}
         </span>
-        {model && lib ? (
-          <svg viewBox={`-20 ${284 - bl.height * 1.32} 240 ${bl.height * 1.32 + 14}`} style={{ position: "absolute", inset: "30px 0 4px", width: "100%", height: "calc(100% - 34px)" }} aria-hidden="true">
-            <ellipse cx="100" cy="284" rx="40" ry="6" fill="#000" opacity="0.2" />
-            <Figure pose={poseAt(model.poses, lib.motion.fps, t)} hand={model.hand} height={bl.height} variant="mannequin" racquet={!!lib.motion.implement} />
-          </svg>
-        ) : (
-          <div style={{ position: "absolute", inset: "52px 18px 18px", display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: 6 }}>
-            <span className="eyebrow" style={{ color: "#FFD60A" }}>
-              {m.stages.length} STAGES
-            </span>
-            <span style={{ fontSize: 13, lineHeight: 1.5, opacity: 0.85 }}>{m.stages.join(" → ")}</span>
-          </div>
+        {!model?.curated && model && (
+          <span className="tag-dark" style={{ right: 12, top: 12, background: "rgba(255,255,255,0.14)" }}>
+            Illustrative
+          </span>
         )}
+        {model && <ModelThumb motion={model.motion} avatar={avatar} t={t} water={m.sport === "swimming"} style={{ position: "absolute", inset: "40px 8px 6px", width: "calc(100% - 16px)", height: "calc(100% - 46px)" }} />}
       </div>
       <div>
         <div style={{ fontSize: 17, fontWeight: 600 }}>{m.name}</div>
         <div className="muted" style={{ fontSize: 13 }}>
-          {m.model}
+          {m.model} · {m.stages.length} stages
         </div>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
-        {lib ? (
-          <Link href={href} className="btn btn-sm btn-outline" style={{ flex: 1, padding: 0 }}>
-            View model
-          </Link>
-        ) : (
-          <span className="btn btn-sm btn-outline" style={{ flex: 1, padding: 0, opacity: 0.45 }} title="No 3D model for this movement yet; AI feedback still works">
-            No model yet
-          </span>
-        )}
+        <Link href={href} className="btn btn-sm btn-outline" style={{ flex: 1, padding: 0 }}>
+          View model
+        </Link>
         <Link href={`/analyze/video?movement=${m.id}`} className="btn btn-sm" style={{ flex: 1, padding: 0 }}>
           Analyse mine
         </Link>
@@ -144,3 +127,21 @@ function MovementCard({ m, avatar }: { m: Movement; avatar: Avatar }) {
     </div>
   );
 }
+
+/** Stage to show on library cards, per sport. */
+const PREVIEW: Record<string, string> = {
+  golf: "Top",
+  running: "Toe-off",
+  sprinting: "Drive",
+  basketball: "Set point",
+  soccer: "Backswing",
+  volleyball: "Contact",
+  baseball: "Arm cocking",
+  softball: "Stride",
+  swimming: "Catch",
+  weightlifting: "Bottom",
+  "long-jump": "Flight",
+  "high-jump": "Clearance",
+  javelin: "Block",
+  boxing: "Impact",
+};

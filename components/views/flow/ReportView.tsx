@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { boneLengths, type Avatar } from "@/lib/skeleton";
-import { poseAt, retargetMotion } from "@/lib/motion";
+import type { Avatar } from "@/lib/skeleton";
+import { retargetMotion } from "@/lib/motion";
 import { rangeFor, sourcesFor } from "@/lib/research";
 import { computeMeasures } from "@/lib/measures";
 import { actions } from "@/lib/store";
@@ -11,7 +11,7 @@ import { VERDICT_LABEL } from "@/lib/coach";
 import { poseSummary, requestAnalysis } from "@/lib/coachClient";
 import { getSportDef } from "@/lib/catalog";
 import { PageTitle, Stepper, RED, statusText } from "@/components/flow";
-import { Figure } from "@/components/Figure";
+import { ModelThumb } from "@/components/ModelThumb";
 import { IconDownload, IconUpload } from "@/components/Icons";
 import { Loading, NotFound } from "../common";
 import { useAttempt, type AttemptCtx } from "./useAttempt";
@@ -51,7 +51,6 @@ function Inner({ ctx, avatar, level }: { ctx: AttemptCtx; avatar: Avatar; level:
   const modelMeasures = useMemo(() => (libMotion ? computeMeasures(libMotion, movement, libMotion.phases) : []), [libMotion, movement]);
   const focusM = firstOut ?? measures[0];
   const modelT = modelMeasures.find((m) => m.key === focusM?.key && m.stage === focusM?.stage)?.t ?? libMotion?.phases.find((p) => p.name === focusM?.stage)?.t ?? 0;
-  const bl = boneLengths(av);
   const stagesMeasured = [...new Set(measures.map((m) => m.stage))];
 
   const limits = [
@@ -246,10 +245,7 @@ function Inner({ ctx, avatar, level }: { ctx: AttemptCtx; avatar: Avatar; level:
           {model && libMotion && (
             <Link href={ctx.hrefs[3]} className="stage" style={{ height: 300, display: "block", textDecoration: "none" }} aria-label="Open the technique model">
               <span style={{ position: "absolute", left: 14, top: 12, fontSize: 13, fontWeight: 700, textDecoration: "underline", zIndex: 1 }}>Open model</span>
-              <svg viewBox={`-20 ${284 - bl.height * 1.32} 240 ${bl.height * 1.32 + 16}`} style={{ position: "absolute", inset: "24px 0 6px", width: "100%", height: "calc(100% - 30px)" }} aria-hidden="true">
-                <ellipse cx="100" cy="284" rx="44" ry="6" fill="#000" opacity="0.18" />
-                <Figure pose={poseAt(model.poses, libMotion.fps, modelT)} hand={model.hand} height={bl.height} variant="mannequin" racquet={!!libMotion.implement} />
-              </svg>
+              <ModelThumb motion={libMotion} avatar={av} t={modelT} water={movement.sport === "swimming"} style={{ position: "absolute", inset: "24px 0 6px", width: "100%", height: "calc(100% - 30px)" }} />
             </Link>
           )}
           {sources.length > 0 && (

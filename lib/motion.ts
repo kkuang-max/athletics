@@ -27,7 +27,7 @@ export type Motion = {
   source: MotionSource;
   /** Hand holding the implement in the source clip. */
   hand: "r" | "l";
-  implement?: "racquet";
+  implement?: "racquet" | "club" | "bat";
   /** Per-frame 2D joint positions in the source video, normalised 0..1 (x0,y0,x1,y1,...). */
   screen?: number[][];
   /** Source video width / height. */
