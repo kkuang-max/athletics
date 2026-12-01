@@ -92,11 +92,11 @@ type LM = { x: number; y: number; z: number; visibility?: number };
 
 /** VIDEO-mode timestamps must increase across every call on the shared landmarker. */
 let clock = 0;
-const tick = (ms: number) => (clock += ms);
+export const tick = (ms: number) => (clock += ms);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let landmarkerPromise: Promise<any> | null = null;
-async function getLandmarker() {
+export async function getLandmarker() {
   if (!landmarkerPromise) {
     landmarkerPromise = (async () => {
       const vision = await import("@mediapipe/tasks-vision");
@@ -122,7 +122,7 @@ async function getLandmarker() {
   return landmarkerPromise;
 }
 
-function seek(video: HTMLVideoElement, t: number) {
+export function seek(video: HTMLVideoElement, t: number) {
   return new Promise<void>((resolve) => {
     const done = () => {
       video.removeEventListener("seeked", done);
@@ -144,6 +144,24 @@ export function loadVideo(src: string) {
     v.onerror = () => reject(new FootageError("This video format can't be read by your browser. Try MP4 (H.264) or WebM."));
     v.src = src;
   });
+}
+
+/** 2D positions of our 14 joints in the image (normalised), same order as JOINTS. */
+export function toScreen(img: LM[]): number[] {
+  const out: number[] = new Array(28).fill(0);
+  for (const [ours, theirs] of Object.entries(MP)) {
+    out[+ours * 2] = img[theirs].x;
+    out[+ours * 2 + 1] = img[theirs].y;
+  }
+  const hx = (img[7].x + img[8].x) / 2;
+  const hy = (img[7].y + img[8].y) / 2;
+  const sx = (img[11].x + img[12].x) / 2;
+  const sy = (img[11].y + img[12].y) / 2;
+  out[0] = hx;
+  out[1] = hy;
+  out[2] = sx + (hx - sx) * 0.25;
+  out[3] = sy + (hy - sy) * 0.25;
+  return out.map((v) => Math.round(v * 10000) / 10000);
 }
 
 function toPose(world: LM[], img: LM[]): { pose: Pose; vis: number[] } {
@@ -213,6 +231,8 @@ export async function extractMotion(
     hand: "r" | "l";
     implement?: "racquet";
     onProgress?: (p: number, stage: string) => void;
+    /** Called for every analysed frame (for live previews). */
+    onFrame?: (i: number, count: number, screen: number[] | null, video: HTMLVideoElement) => void;
     signal?: AbortSignal;
   },
 ): Promise<ExtractResult> {
@@ -248,7 +268,7 @@ export async function extractMotion(
   }
 
   const count = Math.max(2, Math.round((end - start) * SAMPLE_FPS) + 1);
-  const raw: ({ pose: Pose; vis: number[]; height: number } | null)[] = [];
+  const raw: ({ pose: Pose; vis: number[]; height: number; screen: number[] } | null)[] = [];
   for (let i = 0; i < count; i++) {
     if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     const t = Math.min(end, start + i / SAMPLE_FPS);
@@ -257,8 +277,9 @@ export async function extractMotion(
     if (res.worldLandmarks?.[0] && res.landmarks?.[0]) {
       const img = res.landmarks[0] as LM[];
       const ys = img.map((l) => l.y);
-      raw.push({ ...toPose(res.worldLandmarks[0] as LM[], img), height: Math.max(...ys) - Math.min(...ys) });
+      raw.push({ ...toPose(res.worldLandmarks[0] as LM[], img), height: Math.max(...ys) - Math.min(...ys), screen: toScreen(img) });
     } else raw.push(null);
+    opts.onFrame?.(i, count, raw[raw.length - 1]?.screen ?? null, video);
     opts.onProgress?.((i + 1) / count, "Detecting body landmarks");
   }
 
@@ -275,11 +296,13 @@ export async function extractMotion(
   const idxs = raw.map((r, i) => (r ? i : -1)).filter((i) => i >= 0);
   const poses: Pose[] = [];
   const jointConf: number[][] = [];
+  const screens: number[][] = [];
   for (let i = 0; i < count; i++) {
     const r = raw[i];
     if (r) {
       poses.push(r.pose);
       jointConf.push(r.vis);
+      screens.push(r.screen);
       continue;
     }
     const prev = [...idxs].reverse().find((k) => k < i);
@@ -289,6 +312,7 @@ export async function extractMotion(
     const k = prev !== undefined && next !== undefined ? (i - prev) / (next - prev) : 0;
     poses.push(a.pose.map((v, j) => [v[0] + (b.pose[j][0] - v[0]) * k, v[1] + (b.pose[j][1] - v[1]) * k, v[2] + (b.pose[j][2] - v[2]) * k]));
     jointConf.push(new Array(JOINT_COUNT).fill(0.15));
+    screens.push(a.screen.map((v, j) => Math.round((v + (b.screen[j] - v) * k) * 10000) / 10000));
   }
   const smoothed = smooth(poses);
   const conf = jointConf.map((jc) => jc.reduce((s, c) => s + c, 0) / jc.length);
@@ -327,6 +351,8 @@ export async function extractMotion(
     source: "estimated",
     hand: opts.hand,
     implement: opts.implement,
+    screen: screens,
+    aspect: (video.videoWidth || 16) / (video.videoHeight || 9),
   };
   const mean = conf.reduce((s, c) => s + c, 0) / count;
   const worstMean = jointConf.reduce((s, jc) => s + Math.min(...jc), 0) / count;

@@ -79,6 +79,17 @@ export async function POST(request: Request) {
           .join("\n") +
         (body.pose.issues.length ? `\n  Reconstruction caveats: ${body.pose.issues.join(" ")}` : "")
       : "Pose reconstruction: not available for this clip (judge from the frames).",
+    body.stages?.length ? `This movement's stages, in order: ${body.stages.join(", ")}. Report the start time of each in "stages".` : null,
+    body.measures?.length
+      ? "Angles measured from the video (estimates):\n" +
+        body.measures
+          .map(
+            (m) =>
+              `  ${m.label} (${m.stage} stage): ${m.value}° · ${m.range ? `published range ${m.range} → ${m.status}` : "no published range on file"} · confidence ${Math.round(m.confidence * 100)}%`,
+          )
+          .join("\n") +
+        "\nUse these when they're consistent with the frames; out-of-range measures are strong candidates for fixes. Don't invent other numeric ranges or cite studies."
+      : null,
     body.reference
       ? `Compared with the reference model "${body.reference.name}", the largest positional difference at each phase:\n` +
         body.reference.differences.map((d) => `  ${d.phase}: ${d.detail ?? "close to reference"}`).join("\n")

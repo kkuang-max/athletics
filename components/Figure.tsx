@@ -1,3 +1,4 @@
+import { useId } from "react";
 import {
   J,
   LIMBS,
@@ -11,7 +12,7 @@ import {
   jointAngles,
 } from "@/lib/skeleton";
 
-export type FigureVariant = "avatar" | "skeleton" | "you" | "ghost" | "mini";
+export type FigureVariant = "avatar" | "skeleton" | "you" | "ghost" | "mini" | "mannequin";
 
 type Props = {
   pose: Pose;
@@ -28,6 +29,8 @@ type Props = {
   highlight?: JointName | null;
   showAngles?: boolean;
   background?: string;
+  /** Yellow arc + label at a joint (e.g. the model's knee angle). */
+  marks?: { joint: JointName; label: string }[];
 };
 
 type El = { depth: number; node: React.ReactNode; key: string };
@@ -48,7 +51,9 @@ export function Figure({
   highlight,
   showAngles = false,
   background = "#1C1038",
+  marks,
 }: Props) {
+  const gid = useId().replace(/:/g, "");
   const k = height / 262.5;
   const P = pose.map((v) => project(v, yaw));
   const pelvis = project(pelvisOf(pose), yaw);
@@ -60,9 +65,86 @@ export function Figure({
   const els: El[] = [];
 
   const stroke =
-    variant === "you" ? "#FF7A2F" : variant === "ghost" ? "#6EA8FF" : variant === "mini" ? "#140B2B" : color;
+    variant === "you"
+      ? "#FF7A2F"
+      : variant === "ghost"
+        ? "#6EA8FF"
+        : variant === "mini"
+          ? "#140B2B"
+          : variant === "mannequin"
+            ? "#2A2438"
+            : color;
 
-  if (variant === "avatar") {
+  if (variant === "mannequin") {
+    const g = `url(#mm${gid})`;
+    const kk = k * build;
+    const seg = (a: JointName | { x: number; y: number; d: number }, b: JointName, w1: number, w2: number, key: string, op = 1) => {
+      const pa = typeof a === "string" ? pt(a) : a;
+      const pb = pt(b);
+      const dx = pb.x - pa.x;
+      const dy = pb.y - pa.y;
+      const l = Math.hypot(dx, dy) || 1;
+      const nx = -dy / l;
+      const ny = dx / l;
+      const W1 = w1 * kk;
+      const W2 = w2 * kk;
+      els.push({
+        key,
+        depth: (pa.d + pb.d) / 2,
+        node: (
+          <g opacity={op}>
+            <polygon
+              points={`${pa.x + nx * W1},${pa.y + ny * W1} ${pb.x + nx * W2},${pb.y + ny * W2} ${pb.x - nx * W2},${pb.y - ny * W2} ${pa.x - nx * W1},${pa.y - ny * W1}`}
+              fill={g}
+            />
+            <circle cx={pa.x} cy={pa.y} r={W1} fill={g} />
+            <circle cx={pb.x} cy={pb.y} r={W2} fill={g} />
+          </g>
+        ),
+      });
+    };
+    const limbOp = (a: JointName, b: JointName) => fade(a, b);
+    seg("rHip", "rKnee", 10, 6.5, "rt", limbOp("rHip", "rKnee"));
+    seg("rKnee", "rAnk", 6.5, 4, "rs", limbOp("rKnee", "rAnk"));
+    seg("lHip", "lKnee", 10, 6.5, "lt", limbOp("lHip", "lKnee"));
+    seg("lKnee", "lAnk", 6.5, 4, "ls", limbOp("lKnee", "lAnk"));
+    seg("rSh", "rEl", 6.5, 5, "rua", limbOp("rSh", "rEl"));
+    seg("rEl", "rWr", 5, 3, "rfa", limbOp("rEl", "rWr"));
+    seg("lSh", "lEl", 6.5, 5, "lua", limbOp("lSh", "lEl"));
+    seg("lEl", "lWr", 5, 3, "lfa", limbOp("lEl", "lWr"));
+    // torso: shoulders, a slightly narrower waist, hips
+    const rs = pt("rSh");
+    const ls = pt("lSh");
+    const rh = pt("rHip");
+    const lh = pt("lHip");
+    const lerp = (a: { x: number; y: number }, b: { x: number; y: number }, t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const cx = (rs.x + ls.x + rh.x + lh.x) / 4;
+    const waist = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+      const w = lerp(a, b, 0.5);
+      return { x: cx + (w.x - cx) * 0.82, y: w.y };
+    };
+    const torso = [rs, ls, waist(ls, lh), lh, rh, waist(rs, rh)];
+    const trunkOp = isolate === "full" || isolate === "trunk" ? 1 : 0.18;
+    els.push({
+      key: "torso",
+      depth: (rs.d + ls.d + rh.d + lh.d) / 4,
+      node: (
+        <polygon points={torso.map((p) => `${p.x},${p.y}`).join(" ")} fill={g} stroke={g} strokeWidth={8 * kk} strokeLinejoin="round" opacity={trunkOp} />
+      ),
+    });
+    const h = pt("head");
+    const nk = pt("neck");
+    els.push({
+      key: "neck",
+      depth: nk.d - 0.5,
+      node: <line x1={nk.x} y1={nk.y} x2={(nk.x * 2 + h.x) / 3} y2={(nk.y * 2 + h.y) / 3} stroke={g} strokeWidth={10 * kk} strokeLinecap="round" opacity={trunkOp} />,
+    });
+    els.push({
+      key: "head",
+      depth: h.d + 0.5,
+      node: <ellipse cx={h.x} cy={h.y} rx={12 * k} ry={14.5 * k} fill={`url(#mh${gid})`} opacity={trunkOp} />,
+    });
+  } else if (variant === "avatar") {
     const limbW = 11 * k * build;
     // torso
     const torso = [pt("rSh"), pt("lSh"), pt("lHip"), pt("rHip")];
@@ -253,7 +335,7 @@ export function Figure({
     const l2 = Math.hypot(dx, dy) / ((r.center[0] - r.grip[0]) ** 2 + (r.center[1] - r.grip[1]) ** 2 + (r.center[2] - r.grip[2]) ** 2) ** 0.5;
     const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
     const ghost = variant === "ghost";
-    const sw = variant === "avatar" ? 3.5 * k : 2.5;
+    const sw = variant === "avatar" || variant === "mannequin" ? 3.5 * k : 2.5;
     const dash = ghost ? "4 3" : undefined;
     els.push({
       key: "racquet",
@@ -313,11 +395,34 @@ export function Figure({
   const hl = highlight ? pt(highlight) : null;
   return (
     <g>
+      {variant === "mannequin" && (
+        <defs>
+          <linearGradient id={`mm${gid}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#E4DED4" />
+            <stop offset="1" stopColor="#9C958A" />
+          </linearGradient>
+          <radialGradient id={`mh${gid}`} cx="0.4" cy="0.35" r="0.7">
+            <stop offset="0" stopColor="#E4DED4" />
+            <stop offset="1" stopColor="#9C958A" />
+          </radialGradient>
+        </defs>
+      )}
       {els.map((e) => (
         <g key={e.key}>{e.node}</g>
       ))}
       {hl && <circle cx={hl.x} cy={hl.y} r={12} fill="none" stroke="#FFD60A" strokeWidth={2} />}
       {angleEls}
+      {marks?.map((m) => {
+        const p = pt(m.joint);
+        return (
+          <g key={m.joint} aria-hidden="true">
+            <path d={`M ${p.x - 9} ${p.y - 6} A 11 11 0 0 1 ${p.x + 9} ${p.y - 6}`} fill="none" stroke="#FFD60A" strokeWidth={2} strokeLinecap="round" />
+            <text x={p.x - 14} y={p.y + 4} textAnchor="end" fontSize={11} fontWeight={700} fill="#FFD60A" style={{ fontFamily: "var(--font-display)" }}>
+              {m.label}
+            </text>
+          </g>
+        );
+      })}
     </g>
   );
 }

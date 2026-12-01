@@ -24,6 +24,9 @@ export const CoachAnalysisSchema = z.object({
     .object({ start: z.number(), end: z.number() })
     .nullable()
     .describe("Seconds (using the frame timestamps) where the skill is visible, or null if it isn't visible"),
+  stages: z
+    .array(z.object({ name: z.string(), t: z.number() }))
+    .describe("Start time in seconds (frame timestamps) of each stage named in the request, in order; empty if the skill isn't visible"),
   footage_feedback: z.string().describe("How to film better next time, or empty string if the footage was fine"),
   safety_note: z.string().describe("Brief safety caveat relevant to this skill, or empty string"),
 });
@@ -47,6 +50,10 @@ export type AnalyzeRequest = {
   frames: { t: number; dataUrl: string }[];
   pose: { confidence: number; issues: string[]; samples: PoseSample[] } | null;
   reference: { name: string; differences: { phase: string; detail: string | null }[] } | null;
+  /** Stage names of this movement's model, in order. */
+  stages?: string[];
+  /** Angles already measured from the video, with published ranges where we have them. */
+  measures?: { label: string; stage: string; value: number; range: string | null; status: string; confidence: number }[];
 };
 
 export const VERDICT_LABEL: Record<CoachAnalysis["verdict"], string> = {

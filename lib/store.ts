@@ -5,6 +5,9 @@ import { DEFAULT_AVATAR, type Avatar } from "./skeleton";
 import { mirrorMotion, type Motion } from "./motion";
 import { sampleServeAttempt, type Category } from "./library";
 import type { CoachAnalysis } from "./coach";
+import { computeMeasures, type MeasureResult } from "./measures";
+import { getMovement } from "./catalog";
+import { clearVideos, deleteVideo } from "./videoStore";
 
 /**
  * Local-first persistence. Everything lives in this browser's localStorage:
@@ -32,6 +35,15 @@ export type Attempt = {
   analysis?: CoachAnalysis;
   analysisError?: string;
   analyzedAt?: number;
+  /** Catalog movement (lib/catalog.ts). */
+  movementId?: string;
+  /** Original video kept on this device (IndexedDB key) and the analysed span. */
+  video?: { key: string | null; name: string; start: number; end: number; width: number; height: number };
+  /** Stage start times, attempt-relative seconds. */
+  stages?: { name: string; t: number }[];
+  measures?: MeasureResult[];
+  /** Footage problems found before analysis. */
+  footage?: { title: string; detail: string }[];
   /** Overall reconstruction confidence 0..1. */
   confidence: number;
   issues: string[];
@@ -49,7 +61,13 @@ export type CustomReference = {
 
 export type Goal = { id: string; text: string; skillId?: string; done: boolean; createdAt: number };
 
+export type SportEntry = { id: string; level: string; hand: "r" | "l" };
+export type Focus = { movementId: string; key: string; label: string; setAt: number };
+
 export type Profile = {
+  sports: SportEntry[];
+  privacy: { keepVideos: boolean; improve: boolean; shareCoaches: boolean };
+  focus?: Focus;
   onboarded: boolean;
   sport: string;
   experience: string;
@@ -74,6 +92,8 @@ const KEY = "motionmirror:v1";
 export const INITIAL_STATE: State = {
   version: 1,
   profile: {
+    sports: [],
+    privacy: { keepVideos: true, improve: false, shareCoaches: false },
     onboarded: false,
     sport: "tennis",
     experience: "",
@@ -89,7 +109,15 @@ export const INITIAL_STATE: State = {
   techniqueGoals: [],
 };
 
-export const FREE_LIMITS = { attempts: 10, references: 1 };
+export const FREE_LIMITS = { attempts: 10, analysesPerMonth: 5, references: 1 };
+
+export function analysesThisMonth(s: Pick<State, "attempts">) {
+  const now = new Date();
+  return s.attempts.filter((a) => {
+    const d = new Date(a.createdAt);
+    return !a.sample && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  }).length;
+}
 
 let state: State = INITIAL_STATE;
 let loaded = false;
@@ -109,6 +137,8 @@ function load() {
           ...INITIAL_STATE.profile,
           ...parsed.profile,
           sport: (parsed.profile?.sport ?? "tennis").toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          privacy: { ...INITIAL_STATE.profile.privacy, ...parsed.profile?.privacy },
+          sports: parsed.profile?.sports ?? [],
         },
         avatar: { ...DEFAULT_AVATAR, ...parsed.avatar },
       };
@@ -201,7 +231,27 @@ export const actions = {
       ),
     }));
   },
+  updateAttempt(id: string, patch: Partial<Attempt>) {
+    setState((s) => ({ ...s, attempts: s.attempts.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+  },
+  setFocus(focus: Focus | undefined) {
+    setState((s) => ({ ...s, profile: { ...s.profile, focus } }));
+  },
+  upsertSport(e: SportEntry) {
+    setState((s) => ({
+      ...s,
+      profile: { ...s.profile, sports: [...s.profile.sports.filter((x) => x.id !== e.id), e] },
+    }));
+  },
+  removeSport(id: string) {
+    setState((s) => ({ ...s, profile: { ...s.profile, sports: s.profile.sports.filter((x) => x.id !== id) } }));
+  },
+  setPrivacy(p: Partial<Profile["privacy"]>) {
+    setState((s) => ({ ...s, profile: { ...s.profile, privacy: { ...s.profile.privacy, ...p } } }));
+  },
   deleteAttempt(id: string) {
+    const key = getState().attempts.find((a) => a.id === id)?.video?.key;
+    if (key) void deleteVideo(key);
     setState((s) => ({ ...s, attempts: s.attempts.filter((a) => a.id !== id) }));
   },
   addNote(attemptId: string, note: Omit<Note, "id" | "createdAt">) {
@@ -262,6 +312,9 @@ export const actions = {
         skillId: "flat-serve",
         sport: "tennis",
         skillName: "Flat serve",
+        movementId: "tennis:flat-serve",
+        stages: motion.phases,
+        measures: computeMeasures(motion, getMovement("tennis:flat-serve")!, motion.phases),
         motion,
         confidence: overallConfidence(motion),
         issues: unc
@@ -281,7 +334,12 @@ export const actions = {
   exportData() {
     return JSON.stringify(getState(), null, 2);
   },
+  deleteAllVideos() {
+    void clearVideos();
+    setState((s) => ({ ...s, attempts: s.attempts.map((a) => (a.video ? { ...a, video: { ...a.video, key: null } } : a)) }));
+  },
   deleteAll() {
+    void clearVideos();
     try {
       window.localStorage.removeItem(KEY);
     } catch {}
