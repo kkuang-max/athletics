@@ -6,6 +6,7 @@ import { useState } from "react";
 import { CATEGORIES, type Category } from "@/lib/library";
 import { actions, FREE_LIMITS, useStore } from "@/lib/store";
 import { autoPhases } from "@/lib/ingest";
+import { extractMotion } from "@/lib/pose";
 import { VideoIngest } from "@/components/VideoIngest";
 import { IconBack } from "@/components/Icons";
 import { Loading } from "./common";
@@ -74,12 +75,10 @@ export function UploadReferenceView() {
             </fieldset>
           </div>
           <VideoIngest
-            allowCamera={false}
-            hand={hand}
-            implement={racquet ? "racquet" : undefined}
             processLabel="Extract motion"
             beforeProcess={() => (name.trim() ? null : "Give the reference a name first.")}
-            onDone={(r) => {
+            process={async (ctx) => {
+              const r = await extractMotion(ctx.url, { ...ctx, hand, implement: racquet ? "racquet" : undefined });
               const motion = { ...r.motion, phases: autoPhases(r.motion) };
               const ref = actions.addReference({ name: name.trim(), category, motion });
               actions.toggleSaved(ref.id);

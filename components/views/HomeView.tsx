@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { actions, useStore } from "@/lib/store";
-import { resolveSkill, relativeDate } from "@/lib/resolve";
+import { resolveSkill, relativeDate, attemptSkillName, attemptSportName } from "@/lib/resolve";
+import { getSport } from "@/lib/sports";
 import { getLibraryMovement } from "@/lib/library";
 import { AnimatedFigure } from "@/components/AnimatedFigure";
 import { MovementCard } from "@/components/MovementCard";
-import { IconCompare, IconRecord } from "@/components/Icons";
+import { IconCompare, IconUpload } from "@/components/Icons";
+import { VERDICT_LABEL } from "@/lib/coach";
 import { Loading } from "./common";
 
 export function HomeView() {
@@ -27,8 +29,8 @@ export function HomeView() {
               See yourself do it before you do it
             </h1>
             <p style={{ fontSize: 18, lineHeight: 1.5, margin: 0, maxWidth: 520 }}>
-              Preview reference movements on your own avatar, reconstruct your attempts from video, and compare the two —
-              frame by frame, from any angle.
+              Upload a video of your technique in any of 15 sports. An AI coach tells you whether it&apos;s accurate and what to
+              fix — and your movement is rebuilt on your own avatar so you can explore it from any angle.
             </p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Link href="/onboarding" className="btn btn-yellow e-x" style={{ fontSize: 22 }}>
@@ -49,9 +51,9 @@ export function HomeView() {
         <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
           {[
             ["Visualize", "Apply a reference movement to your avatar before practice."],
-            ["Observe", "Reconstruct a recorded attempt and explore it in 3D."],
+            ["Get AI feedback", "Upload a video in any of 15 sports — the AI coach says if it's accurate and what to fix."],
             ["Compare", "View actual and desired movement side by side or overlaid."],
-            ["Practice", "Apply what you saw, record another attempt, repeat."],
+            ["Practice", "Apply the fixes, upload another attempt, repeat."],
           ].map(([t, d]) => (
             <div key={t} className="soft-card" style={{ padding: 20 }}>
               <div className="e-x" style={{ fontSize: 30 }}>
@@ -76,7 +78,7 @@ export function HomeView() {
     <main className="page">
       <div className="title-row">
         <div>
-          <div className="label">{s.profile.sport}</div>
+          <div className="label">{getSport(s.profile.sport)?.name ?? "MotionMirror"}</div>
           <h1 className="e-x h1">{s.avatar.name && s.avatar.name !== "You" ? `Hi, ${s.avatar.name}` : "Welcome back"}</h1>
         </div>
         {!s.profile.avatarSaved && (
@@ -88,10 +90,14 @@ export function HomeView() {
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
         <section style={{ flex: "999 1 560px", minWidth: 0 }}>
-          {last && lastSkill ? (
+          {last ? (
             <div className="stage" style={{ height: 420, display: "flex" }}>
               <div style={{ position: "absolute", inset: 0, opacity: 0.95 }}>
-                <AnimatedFigure motion={last.motion} avatar={s.avatar} height={420} mirror={false} />
+                {last.motion ? (
+                  <AnimatedFigure motion={last.motion} avatar={s.avatar} height={420} mirror={false} />
+                ) : (
+                  <AnimatedFigure motion={hero.motion} avatar={s.avatar} height={420} still />
+                )}
               </div>
               <div style={{ position: "relative", padding: 28, display: "flex", flexDirection: "column", justifyContent: "space-between", width: "100%" }}>
                 <div>
@@ -99,18 +105,37 @@ export function HomeView() {
                     CONTINUE PRACTICE
                   </div>
                   <div className="e-x" style={{ fontSize: 48, lineHeight: 0.95 }}>
-                    {lastSkill.name}
+                    {attemptSkillName(last, s)}
                     <br />
                     Attempt {last.number}
                   </div>
-                  <div style={{ fontSize: 13, opacity: 0.8, marginTop: 6 }}>{relativeDate(last.createdAt)}</div>
+                  <div style={{ fontSize: 13, opacity: 0.8, marginTop: 6 }}>
+                    {attemptSportName(last)} · {relativeDate(last.createdAt)}
+                  </div>
+                  {last.analysis && (
+                    <div style={{ marginTop: 14, maxWidth: 420, fontSize: 15, lineHeight: 1.4 }}>
+                      <span className="badge badge-yellow" style={{ marginRight: 8 }}>
+                        AI: {VERDICT_LABEL[last.analysis.verdict]}
+                      </span>
+                      {last.analysis.headline}
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Link href={`/movements/${last.id}/compare`} className="btn btn-yellow">
-                    <IconCompare size={18} /> Compare
+                  <Link href={`/movements/${last.id}`} className="btn btn-yellow">
+                    {last.analysis ? "See feedback" : "Open attempt"}
                   </Link>
-                  <Link href={`/movements/record?skill=${last.skillId}`} className="btn" style={{ background: "rgba(255,255,255,.14)" }}>
-                    <IconRecord size={18} /> Record attempt {last.number + 1}
+                  {lastSkill && last.motion && (
+                    <Link href={`/movements/${last.id}/compare`} className="btn" style={{ background: "rgba(255,255,255,.14)" }}>
+                      <IconCompare size={18} /> Compare
+                    </Link>
+                  )}
+                  <Link
+                    href={lastSkill ? `/movements/upload?skill=${last.skillId}` : `/movements/upload?sport=${last.sport ?? "tennis"}`}
+                    className="btn"
+                    style={{ background: "rgba(255,255,255,.14)" }}
+                  >
+                    <IconUpload size={18} /> Upload attempt {last.number + 1}
                   </Link>
                 </div>
               </div>
@@ -126,14 +151,14 @@ export function HomeView() {
                     START HERE
                   </div>
                   <div className="e-x" style={{ fontSize: 48, lineHeight: 0.95 }}>
-                    Your first
+                    Get feedback on
                     <br />
-                    visualization
+                    your technique
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Link href="/explore/flat-serve" className="btn btn-yellow">
-                    Preview the flat serve
+                  <Link href="/movements/upload" className="btn btn-yellow">
+                    <IconUpload size={18} /> Upload a video
                   </Link>
                   <button
                     type="button"
@@ -190,7 +215,7 @@ export function HomeView() {
               .map((a) => (
                 <Link key={a.id} href={`/movements/${a.id}`} className="row-line" style={{ textDecoration: "none" }}>
                   <span style={{ fontSize: 14 }}>
-                    {resolveSkill(a.skillId, s)?.name} · Attempt {a.number}
+                    {attemptSkillName(a, s)} · Attempt {a.number}
                   </span>
                   <span className="muted" style={{ fontSize: 13 }}>
                     {relativeDate(a.createdAt)}

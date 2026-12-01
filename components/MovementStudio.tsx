@@ -40,6 +40,8 @@ export type StudioProps = {
   asideTop?: React.ReactNode;
   asideBottom?: (ctx: { t: number; phase: string }) => React.ReactNode;
   cta?: { href: string; label: string; icon?: React.ReactNode };
+  /** Extra content between the title and the viewer (e.g. AI feedback). */
+  beforeViewer?: React.ReactNode | ((ctx: { seek: (t: number) => void }) => React.ReactNode);
 };
 
 const SPEEDS = [0.25, 0.5, 1];
@@ -97,6 +99,16 @@ export function MovementStudio(props: StudioProps) {
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>{props.headerActions}</div>
       </div>
+
+      {typeof props.beforeViewer === "function"
+        ? props.beforeViewer({
+            seek: (t) => {
+              pb.pause();
+              pb.setT(t);
+              if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+            },
+          })
+        : props.beforeViewer}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
         <div style={{ flex: "999 1 640px", minWidth: 0 }}>

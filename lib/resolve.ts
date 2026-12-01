@@ -1,6 +1,7 @@
 import { getLibraryMovement, type Category } from "./library";
 import type { Motion } from "./motion";
-import type { State } from "./store";
+import type { Attempt, State } from "./store";
+import { getSport } from "./sports";
 
 export type Skill = {
   id: string;
@@ -51,4 +52,12 @@ export function relativeDate(ms: number) {
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
   return formatDate(ms);
+}
+
+/** Display name of the skill an attempt practises. */
+export function attemptSkillName(a: Attempt, s: Pick<State, "references">) {
+  return resolveSkill(a.skillId, s)?.name ?? a.skillName ?? "Movement";
+}
+export function attemptSportName(a: Attempt) {
+  return getSport(a.sport ?? "tennis")?.name ?? "Tennis";
 }

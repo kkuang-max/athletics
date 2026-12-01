@@ -6,14 +6,9 @@ import { useState } from "react";
 import { actions, useStore } from "@/lib/store";
 import type { Avatar } from "@/lib/skeleton";
 import { AvatarEditor } from "@/components/AvatarEditor";
+import { SPORTS } from "@/lib/sports";
 import { Loading } from "./common";
 
-const SPORTS = [
-  { name: "Tennis", available: true },
-  { name: "Golf", available: false },
-  { name: "Running", available: false },
-  { name: "Swimming", available: false },
-];
 const EXPERIENCE = [
   { id: "beginner", label: "Beginner", hint: "I'm learning movements that are new to me" },
   { id: "intermediate", label: "Intermediate", hint: "I play regularly and want to refine my technique" },
@@ -33,7 +28,7 @@ export function OnboardingView() {
   const s = useStore();
   const router = useRouter();
   const [step, setStep] = useState(0);
-  const [sport, setSport] = useState("Tennis");
+  const [sport, setSport] = useState("tennis");
   const [exp, setExp] = useState("");
   const [goals, setGoals] = useState<string[]>([]);
   const [avatar, setAvatar] = useState<Avatar | null>(null);
@@ -81,27 +76,31 @@ export function OnboardingView() {
         {step === 0 && (
           <>
             <h1 className="e-x h1">Pick your sport</h1>
-            <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}>
+            <p className="muted" style={{ margin: 0 }}>
+              Your main sport — you can upload videos for any of them later.
+            </p>
+            <div className="grid-cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))" }}>
               {SPORTS.map((sp) => (
                 <button
-                  key={sp.name}
+                  key={sp.id}
                   type="button"
-                  disabled={!sp.available}
-                  aria-pressed={sport === sp.name}
-                  onClick={() => setSport(sp.name)}
+                  aria-pressed={sport === sp.id}
+                  onClick={() => setSport(sp.id)}
                   className="card"
                   style={{
                     textAlign: "left",
+                    padding: 16,
                     borderWidth: 2,
-                    borderColor: sport === sp.name ? "var(--ink)" : "var(--line)",
-                    background: sport === sp.name ? "var(--soft)" : "#fff",
+                    borderColor: sport === sp.id ? "var(--ink)" : "var(--line)",
+                    background: sport === sp.id ? "var(--soft)" : "#fff",
                   }}
                 >
-                  <div className="e-x" style={{ fontSize: 28 }}>
+                  <div className="e-x" style={{ fontSize: 26, lineHeight: 1 }}>
                     {sp.name}
                   </div>
-                  <div className="muted" style={{ fontSize: 12 }}>
-                    {sp.available ? "Available now" : "Coming later"}
+                  <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                    {sp.blurb}
+                    {sp.id === "tennis" ? " · 3D library" : ""}
                   </div>
                 </button>
               ))}

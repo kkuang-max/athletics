@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { actions, FREE_LIMITS, useStore } from "@/lib/store";
 import { LIBRARY, getLibraryMovement } from "@/lib/library";
+import { getSport } from "@/lib/sports";
 import { AnimatedFigure } from "@/components/AnimatedFigure";
 import { IconDownload, IconTrash, IconCheck } from "@/components/Icons";
 import { Loading } from "./common";
@@ -43,7 +44,7 @@ export function ProfileView() {
               {s.avatar.heightCm} cm · {s.avatar.hand === "r" ? "right" : "left"}-handed
             </div>
             <div className="muted" style={{ fontSize: 14 }}>
-              {s.profile.sport}
+              {getSport(s.profile.sport)?.name ?? "Tennis"}
               {s.profile.experience ? ` · ${s.profile.experience.replace("-", " ")}` : ""}
             </div>
             <Link href="/profile/avatar" className="btn btn-sm" style={{ alignSelf: "flex-start", marginTop: 6 }}>
@@ -158,8 +159,9 @@ export function ProfileView() {
           Privacy &amp; data
         </h2>
         <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-          Your measurements, reconstructions and notes are stored only in this browser. Videos are processed on your device
-          and never stored or uploaded — only the extracted joint positions are kept.
+          Your measurements, reconstructions, notes and AI feedback are stored only in this browser. Videos are never stored or
+          uploaded: pose tracking runs on your device, and only 8 small still frames plus joint data are sent to the AI coach
+          (Anthropic&apos;s Claude) when you ask for feedback.
         </p>
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>
           {s.attempts.length} attempts · {s.references.length} custom references · {s.techniqueGoals.length} goals
