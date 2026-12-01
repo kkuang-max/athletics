@@ -1,4 +1,4 @@
-import { JOINTS, type JointName, type Vec3 } from "./skeleton";
+import { JOINTS, type JointName, type Vec3, boneLengths, DEFAULT_AVATAR, FOOT_Y } from "./skeleton";
 import { type Keyframe, type Motion, type Phase, rng, sampleKeyframes } from "./motion";
 
 /**
@@ -37,6 +37,64 @@ function shift(p: Vec3[], dx: number, dy: number, dz = 0): Vec3[] {
   return p.map(([x, y, z]) => [x + dx, y + dy, z + dz]);
 }
 
+/**
+ * Forward kinematics: build a pose from bone directions (lengths come from the
+ * default avatar; retargeting re-applies each athlete's own lengths later).
+ * Directions are in design units: x = person's left when facing the camera,
+ * y = down, z = toward the camera.
+ */
+type FKSpec = {
+  spine: Vec3;
+  head?: Vec3;
+  rShoulder?: Vec3;
+  lShoulder?: Vec3;
+  rUpper: Vec3;
+  rFore: Vec3;
+  lUpper: Vec3;
+  lFore: Vec3;
+  rThigh: Vec3;
+  rShin: Vec3;
+  lThigh: Vec3;
+  lShin: Vec3;
+  /** Lift the lowest foot this many units off the floor (jumps). */
+  air?: number;
+  /** Shift sideways / toward the camera. */
+  dx?: number;
+  dz?: number;
+};
+const BL = boneLengths(DEFAULT_AVATAR);
+function fk(sp: FKSpec): Vec3[] {
+  const n = (v: Vec3, l: number): Vec3 => {
+    const m = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [(v[0] / m) * l, (v[1] / m) * l, (v[2] / m) * l];
+  };
+  const a = (p: Vec3, v: Vec3, l: number): Vec3 => {
+    const d = n(v, l);
+    return [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+  };
+  const pelvis: Vec3 = [100 + (sp.dx ?? 0), 150, sp.dz ?? 0];
+  const up = n(sp.spine, 1);
+  // shoulder line: perpendicular to the spine in the frontal plane unless given
+  const side: Vec3 = [-up[1], up[0], 0];
+  const rHip = a(pelvis, [-1, 0, 0], BL.hipHalf);
+  const lHip = a(pelvis, [1, 0, 0], BL.hipHalf);
+  const neck = a(pelvis, sp.spine, BL.spine);
+  const head = a(neck, sp.head ?? sp.spine, BL.neckHead);
+  const rSh = a(neck, sp.rShoulder ?? [-side[0], -side[1], -side[2]], BL.shoulderHalf);
+  const lSh = a(neck, sp.lShoulder ?? side, BL.shoulderHalf);
+  const rEl = a(rSh, sp.rUpper, BL.upperArm);
+  const rWr = a(rEl, sp.rFore, BL.forearm);
+  const lEl = a(lSh, sp.lUpper, BL.upperArm);
+  const lWr = a(lEl, sp.lFore, BL.forearm);
+  const rKnee = a(rHip, sp.rThigh, BL.thigh);
+  const rAnk = a(rKnee, sp.rShin, BL.shin);
+  const lKnee = a(lHip, sp.lThigh, BL.thigh);
+  const lAnk = a(lKnee, sp.lShin, BL.shin);
+  const p: Vec3[] = [head, neck, rSh, lSh, rEl, lEl, rWr, lWr, rHip, lHip, rKnee, lKnee, rAnk, lAnk];
+  const dy = FOOT_Y - (sp.air ?? 0) - Math.max(rAnk[1], lAnk[1]);
+  return p.map(([x, y, z]) => [x, y + dy, z]);
+}
+
 const STAND: Vec3[] = pose(
   JOINTS.map(() => [100, 150, 0] as Vec3),
   {
@@ -59,54 +117,74 @@ const STAND: Vec3[] = pose(
 
 // ---------------- Flat serve ----------------
 const SERVE_READY = STAND;
-const SERVE_TOSS = pose(STAND, {
-  head: [101, 42],
-  neck: [100, 64],
-  rSh: [84, 72],
-  lSh: [116, 68],
-  rEl: [66, 100, -14],
-  lEl: [126, 50, 6],
-  rWr: [60, 128, -22],
-  lWr: [130, 20, 8],
-  rHip: [90, 153],
-  lHip: [110, 153],
-  rKnee: [84, 212, 6],
-  lKnee: [118, 212, 6],
-  rAnk: [86, 278],
-  lAnk: [124, 278],
+// Key positions posed by joint angle so the model sits inside the published
+// ranges (lib/research.ts): trophy front-knee flexion ~65°, trunk ~25°;
+// impact shoulder elevation ~110°, elbow flexion ~30°.
+const SPEC_TOSS: FKSpec = {
+  spine: [-0.05, -1, -0.12],
+  rUpper: [-0.3, 1, -0.45],
+  rFore: [-0.1, 1, -0.6],
+  lUpper: [0.2, -1, 0.35],
+  lFore: [0.12, -1, 0.3],
+  rThigh: [-0.06, 1, 0.22],
+  rShin: [-0.02, 1, -0.18],
+  lThigh: [0.08, 1, 0.3],
+  lShin: [0.06, 1, -0.22],
+};
+const SERVE_TOSS = fk(SPEC_TOSS);
+const SPEC_TROPHY: FKSpec = {
+  spine: [-0.15, -1, -0.44],
+  head: [0.1, -1, -0.1],
+  rShoulder: [-1, 0.22, -0.15],
+  lShoulder: [1, -0.22, 0.15],
+  rUpper: [-0.85, -0.05, -0.5],
+  rFore: [-0.05, -1, -0.25],
+  lUpper: [0.3, -1, 0.2],
+  lFore: [0.1, -1, 0.15],
+  rThigh: [-0.1, 1, 0.55],
+  rShin: [0, 1, -0.45],
+  lThigh: [0.12, 1, 0.7],
+  lShin: [0.05, 1, -0.55],
+};
+const SERVE_TROPHY = fk(SPEC_TROPHY);
+const SERVE_COCKING = fk({
+  spine: [0.15, -1, -0.15],
+  rUpper: [-0.95, -0.45, -0.3],
+  rFore: [0.15, 0.8, -0.85],
+  lUpper: [0.5, -0.2, 0.45],
+  lFore: [0.2, 0.7, 0.5],
+  rThigh: [-0.08, 1, 0.3],
+  rShin: [-0.02, 1, -0.25],
+  lThigh: [0.1, 1, 0.35],
+  lShin: [0.05, 1, -0.28],
 });
-const SERVE_TROPHY = pose(STAND, {
-  head: [104, 38],
-  neck: [102, 60],
-  rSh: [86, 70],
-  lSh: [118, 66],
-  rEl: [62, 64, -18],
-  lEl: [132, 38, 4],
-  rWr: [60, 30, -24],
-  lWr: [140, 6, 4],
-  rHip: [90, 150],
-  lHip: [112, 150],
-  rKnee: [74, 206, 14],
-  lKnee: [124, 208, 14],
-  rAnk: [86, 276],
-  lAnk: [132, 278],
+const SERVE_ACCEL = fk({
+  spine: [0.45, -1, 0.15],
+  rUpper: [-0.7, -1, 0.05],
+  rFore: [-0.25, -1, -0.5],
+  lUpper: [0.4, 1, 0.4],
+  lFore: [-0.3, 0.2, 0.7],
+  rThigh: [-0.05, 1, 0.2],
+  rShin: [-0.03, 1, 0.1],
+  lThigh: [0.06, 1, 0.18],
+  lShin: [0.03, 1, -0.05],
+  air: 3,
 });
-const SERVE_CONTACT = pose(STAND, {
-  head: [108, 52, 8],
-  neck: [104, 74, 6],
-  rSh: [90, 82, 4],
-  lSh: [120, 82],
-  rEl: [96, 46, 12],
-  lEl: [132, 116, 6],
-  rWr: [104, 14, 18],
-  lWr: [124, 146, 10],
-  rHip: [94, 160],
-  lHip: [114, 160],
-  rKnee: [90, 216, 4],
-  lKnee: [124, 212, 4],
-  rAnk: [84, 272],
-  lAnk: [140, 266],
-});
+const SPEC_CONTACT: FKSpec = {
+  spine: [0.62, -1, 0.25],
+  head: [0.3, -1, 0.2],
+  rUpper: [-0.6, -1, 0.15],
+  rFore: [-0.1, -1, 0.3],
+  lUpper: [0.35, 1, 0.4],
+  lFore: [-0.6, -0.3, 0.6],
+  rThigh: [-0.05, 1, 0.2],
+  rShin: [-0.05, 1, 0.35],
+  lThigh: [0.05, 1, 0.15],
+  lShin: [0, 1, -0.05],
+  air: 6,
+  dz: 6,
+};
+const SERVE_CONTACT = fk(SPEC_CONTACT);
 const SERVE_FINISH = pose(STAND, {
   head: [110, 50, 12],
   neck: [106, 72, 8],
@@ -127,38 +205,33 @@ const SERVE_KEYS: Keyframe[] = [
   { t: 0, pose: SERVE_READY },
   { t: 0.42, pose: SERVE_TOSS },
   { t: 0.98, pose: SERVE_TROPHY },
+  { t: 1.16, pose: SERVE_COCKING },
+  { t: 1.28, pose: SERVE_ACCEL },
   { t: 1.36, pose: SERVE_CONTACT },
   { t: 1.8, pose: SERVE_FINISH },
   { t: 2.0, pose: shift(SERVE_FINISH, 0, 2) },
 ];
+// Kovacs & Ellenbecker's 8-stage serve model.
 const SERVE_PHASES: Phase[] = [
-  { name: "Ready", t: 0 },
-  { name: "Toss", t: 0.42 },
-  { name: "Trophy", t: 0.98 },
+  { name: "Start", t: 0 },
+  { name: "Release", t: 0.42 },
+  { name: "Loading", t: 0.62 },
+  { name: "Cocking", t: 0.98 },
+  { name: "Acceleration", t: 1.22 },
   { name: "Contact", t: 1.36 },
-  { name: "Finish", t: 1.8 },
+  { name: "Deceleration", t: 1.46 },
+  { name: "Finish", t: 1.72 },
 ];
 
 // ---------------- Kick serve (variation) ----------------
 const KICK_KEYS: Keyframe[] = [
   { t: 0, pose: SERVE_READY },
-  { t: 0.44, pose: pose(SERVE_TOSS, { lWr: [116, 18, -6], lEl: [120, 48, 0] }) },
-  {
-    t: 1.02,
-    pose: pose(SERVE_TROPHY, {
-      head: [100, 40, -14],
-      neck: [100, 62, -10],
-      lWr: [122, 4, -10],
-      lEl: [124, 36, -4],
-      rKnee: [74, 208, 18],
-      lKnee: [122, 210, 18],
-    }),
-  },
-  {
-    t: 1.4,
-    pose: pose(SERVE_CONTACT, { head: [102, 48, -2], neck: [100, 70], rWr: [92, 12, 6], rEl: [90, 44, 4] }),
-  },
-  { t: 1.84, pose: pose(SERVE_FINISH, { rWr: [124, 130, 10], rEl: [106, 106, 18] }) },
+  { t: 0.44, pose: fk({ ...SPEC_TOSS, lUpper: [0.05, -1, 0.1], lFore: [0, -1, 0.05] }) },
+  { t: 1.02, pose: fk({ ...SPEC_TROPHY, spine: [-0.25, -1, -0.42], head: [-0.05, -1, -0.25], lUpper: [0.05, -1, 0.05] }) },
+  { t: 1.2, pose: SERVE_COCKING },
+  { t: 1.32, pose: SERVE_ACCEL },
+  { t: 1.4, pose: fk({ ...SPEC_CONTACT, spine: [0.5, -1, 0.1], rUpper: [-0.5, -1, 0.05], rFore: [-0.15, -1, 0.15] }) },
+  { t: 1.84, pose: SERVE_FINISH },
   { t: 2.04, pose: shift(SERVE_FINISH, 0, 2) },
 ];
 
@@ -362,7 +435,7 @@ export const LIBRARY: LibraryMovement[] = [
     premium: false,
     summary: "A first serve hit with little spin: toss in front, reach up through contact.",
     cues: ["Toss slightly in front of the hitting shoulder", "Elbow at shoulder height in the trophy position", "Reach up and out through contact"],
-    previewPhase: "Trophy",
+    previewPhase: "Loading",
     motion: generated(SERVE_KEYS, SERVE_PHASES),
   },
   {
@@ -373,13 +446,16 @@ export const LIBRARY: LibraryMovement[] = [
     premium: true,
     summary: "A topspin second serve: toss over the head, back arches, brush up the ball.",
     cues: ["Toss above or slightly behind the head", "Keep the back arched longer", "Swing up and out to the side"],
-    previewPhase: "Trophy",
+    previewPhase: "Loading",
     motion: generated(KICK_KEYS, [
-      { name: "Ready", t: 0 },
-      { name: "Toss", t: 0.44 },
-      { name: "Trophy", t: 1.02 },
+      { name: "Start", t: 0 },
+      { name: "Release", t: 0.44 },
+      { name: "Loading", t: 0.64 },
+      { name: "Cocking", t: 1.02 },
+      { name: "Acceleration", t: 1.26 },
       { name: "Contact", t: 1.4 },
-      { name: "Finish", t: 1.84 },
+      { name: "Deceleration", t: 1.5 },
+      { name: "Finish", t: 1.76 },
     ]),
   },
   {
@@ -394,9 +470,10 @@ export const LIBRARY: LibraryMovement[] = [
     motion: generated(FH_KEYS, [
       { name: "Ready", t: 0 },
       { name: "Unit turn", t: 0.35 },
-      { name: "Drop", t: 0.7 },
+      { name: "Backswing", t: 0.55 },
+      { name: "Forward swing", t: 0.78 },
       { name: "Contact", t: 0.95 },
-      { name: "Finish", t: 1.3 },
+      { name: "Follow-through", t: 1.1 },
     ]),
   },
   {
@@ -410,10 +487,11 @@ export const LIBRARY: LibraryMovement[] = [
     previewPhase: "Contact",
     motion: generated(BH_KEYS, [
       { name: "Ready", t: 0 },
-      { name: "Turn", t: 0.4 },
-      { name: "Backswing", t: 0.75 },
+      { name: "Unit turn", t: 0.4 },
+      { name: "Backswing", t: 0.62 },
+      { name: "Forward swing", t: 0.85 },
       { name: "Contact", t: 1.0 },
-      { name: "Finish", t: 1.35 },
+      { name: "Follow-through", t: 1.15 },
     ]),
   },
   {
@@ -471,24 +549,21 @@ export const getLibraryMovement = (id: string) => LIBRARY.find((m) => m.id === i
 
 // ---------------- Sample attempts ----------------
 // "Your" flat serve: racquet elbow drops at trophy, less knee bend, lower contact.
-const YOU_TROPHY = pose(SERVE_TROPHY, {
-  head: [102, 40],
-  neck: [100, 62],
-  rSh: [84, 72],
-  lSh: [116, 68],
-  rEl: [66, 98, -10],
-  lEl: [128, 44, 4],
-  rWr: [62, 62, -18],
-  lWr: [132, 16, 4],
-  rHip: [90, 152],
-  lHip: [110, 152],
-  rKnee: [82, 212, 6],
-  lKnee: [118, 212, 6],
-  rAnk: [86, 278],
-  lAnk: [128, 278],
+// "Your" serve: shallow knee bend and a low hitting elbow at the trophy
+// position, arm still bent at impact.
+const YOU_TROPHY = fk({
+  ...SPEC_TROPHY,
+  spine: [-0.1, -1, -0.3],
+  rUpper: [-0.75, 0.45, -0.4],
+  rFore: [0, -1, -0.2],
+  lUpper: [0.25, -1, 0.15],
+  rThigh: [-0.08, 1, 0.32],
+  rShin: [0, 1, -0.25],
+  lThigh: [0.1, 1, 0.4],
+  lShin: [0.05, 1, -0.3],
 });
-const YOU_TOSS = pose(SERVE_TOSS, { lWr: [128, 30, 8], lEl: [124, 56, 6], rKnee: [86, 212, 3], lKnee: [116, 212, 3] });
-const YOU_CONTACT = pose(SERVE_CONTACT, { rEl: [94, 54, 8], rWr: [100, 26, 12], rAnk: [84, 276], lAnk: [136, 274] });
+const YOU_TOSS = fk({ ...SPEC_TOSS, lUpper: [0.3, -1, 0.3], lFore: [0.25, -0.8, 0.3] });
+const YOU_CONTACT = fk({ ...SPEC_CONTACT, rUpper: [-0.75, -1, 0.2], rFore: [0.15, -1, 0.55], air: 2 });
 
 function blendPose(a: Vec3[], b: Vec3[], w: number): Vec3[] {
   return a.map((v, i) => [v[0] + (b[i][0] - v[0]) * w, v[1] + (b[i][1] - v[1]) * w, v[2] + (b[i][2] - v[2]) * w]);
@@ -529,11 +604,14 @@ export function sampleServeAttempt(w: number, seed: number, uncertain: [number, 
     conf,
     jointConf,
     phases: [
-      { name: "Ready", t: 0 },
-      { name: "Toss", t: 0.38 },
-      { name: "Trophy", t: 1.03 },
+      { name: "Start", t: 0 },
+      { name: "Release", t: 0.38 },
+      { name: "Loading", t: 0.62 },
+      { name: "Cocking", t: 1.03 },
+      { name: "Acceleration", t: 1.28 },
       { name: "Contact", t: 1.42 },
-      { name: "Finish", t: 1.84 },
+      { name: "Deceleration", t: 1.52 },
+      { name: "Finish", t: 1.76 },
     ],
     source: "estimated",
     hand: "r",

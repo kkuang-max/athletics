@@ -7,7 +7,7 @@ import { IconUpload } from "./Icons";
 const NAV = [
   { href: "/", label: "Home", match: (p: string) => p === "/" },
   { href: "/explore", label: "Explore", match: (p: string) => p.startsWith("/explore") },
-  { href: "/movements", label: "My movements", match: (p: string) => p.startsWith("/movements") },
+  { href: "/movements", label: "My movements", match: (p: string) => p.startsWith("/movements") || p.startsWith("/analyze") },
   { href: "/profile", label: "Profile", match: (p: string) => p.startsWith("/profile") },
 ];
 
@@ -15,7 +15,7 @@ export function AppHeader() {
   const path = usePathname();
   if (path.startsWith("/onboarding")) return null;
   return (
-    <header className="app-header">
+    <header className="app-header no-print">
       <Link href="/" className="e-x" style={{ fontSize: 26, textDecoration: "none" }}>
         MotionMirror
       </Link>
@@ -26,8 +26,8 @@ export function AppHeader() {
           </Link>
         ))}
       </nav>
-      <Link href="/movements/upload" className="btn btn-sm">
-        <IconUpload size={18} /> Upload video
+      <Link href="/analyze" className="btn btn-sm">
+        <IconUpload size={18} /> New analysis
       </Link>
     </header>
   );

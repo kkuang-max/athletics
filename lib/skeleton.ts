@@ -114,7 +114,17 @@ export type Avatar = {
   build: number; // limb thickness multiplier
   color: string;
   hand: "r" | "l";
+  /** Measured segment lengths in cm (Profile → Your body). */
+  segments?: Segments;
 };
+
+export type Segments = { armSpan: number; upperArm: number; forearm: number; thigh: number; shin: number };
+
+/** Typical segment lengths for a height, used until the athlete enters their own. */
+export function defaultSegments(heightCm: number): Segments {
+  const r = (v: number) => Math.round(v);
+  return { armSpan: r(heightCm * 1.017), upperArm: r(heightCm * 0.19), forearm: r(heightCm * 0.152), thigh: r(heightCm * 0.258), shin: r(heightCm * 0.242) };
+}
 
 export const DEFAULT_AVATAR: Avatar = {
   name: "You",
@@ -145,6 +155,24 @@ export type BoneLengths = {
 /** Stylised anthropometric proportions (fractions of standing height). */
 export function boneLengths(a: Avatar): BoneLengths {
   const H = a.heightCm * UNITS_PER_CM;
+  if (a.segments) {
+    const s = a.segments;
+    const U = UNITS_PER_CM;
+    const hand = 0.108 * a.heightCm;
+    const shoulderHalfCm = Math.max(0.045 * a.heightCm, s.armSpan / 2 - s.upperArm - s.forearm - hand);
+    return {
+      height: H,
+      hipHalf: 0.042 * H * a.hips,
+      shoulderHalf: shoulderHalfCm * U * a.shoulders,
+      spine: 0.33 * H * a.torso,
+      neckHead: 0.083 * H,
+      upperArm: s.upperArm * U,
+      forearm: s.forearm * U,
+      thigh: s.thigh * U,
+      shin: s.shin * U,
+      headR: 0.053 * H,
+    };
+  }
   return {
     height: H,
     hipHalf: 0.042 * H * a.hips,

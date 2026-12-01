@@ -15,19 +15,20 @@ type Props = {
   /** Rendered as HTML overlay on top of the stage. */
   overlay?: React.ReactNode;
   style?: React.CSSProperties;
+  ground?: "rings" | "shadow";
 };
 
 /**
  * The dark 3D viewport. Drag to rotate, shift-drag (or two fingers) to pan,
  * wheel / pinch to zoom. Arrow keys rotate, +/- zoom, 0 resets when focused.
  */
-export function Stage({ camera, onCamera, avatarHeight, height = 580, ariaLabel, children, overlay, style }: Props) {
+export function Stage({ camera, onCamera, avatarHeight, height = 580, ariaLabel, children, overlay, style, ground = "rings" }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; cam: Camera; pan: boolean } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; zoom: number } | null>(null);
 
-  const top = GROUND_Y - avatarHeight * 1.3;
+  const top = GROUND_Y - avatarHeight * 1.32;
   const vbH = GROUND_Y + 18 - top;
   const vbW = 240;
   const clampZoom = (z: number) => Math.max(0.6, Math.min(3.5, z));
@@ -125,7 +126,7 @@ export function Stage({ camera, onCamera, avatarHeight, height = 580, ariaLabel,
         aria-label={ariaLabel}
       >
         <g transform={t}>
-          <Ground />
+          {ground === "rings" ? <Ground /> : <ellipse cx="100" cy="284" rx="44" ry="6" fill="#000" opacity="0.18" />}
           {children}
         </g>
       </svg>

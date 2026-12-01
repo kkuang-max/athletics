@@ -1,7 +1,7 @@
 import { getLibraryMovement, type Category } from "./library";
 import type { Motion } from "./motion";
 import type { Attempt, State } from "./store";
-import { getSport } from "./sports";
+import { getSportDef } from "./catalog";
 
 export type Skill = {
   id: string;
@@ -59,5 +59,5 @@ export function attemptSkillName(a: Attempt, s: Pick<State, "references">) {
   return resolveSkill(a.skillId, s)?.name ?? a.skillName ?? "Movement";
 }
 export function attemptSportName(a: Attempt) {
-  return getSport(a.sport ?? "tennis")?.name ?? "Tennis";
+  return getSportDef(a.sport ?? "tennis")?.name ?? "Tennis";
 }

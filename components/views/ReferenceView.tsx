@@ -1,99 +1,148 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { actions, useStore } from "@/lib/store";
-import { resolveSkill } from "@/lib/resolve";
-import { MovementStudio } from "@/components/MovementStudio";
-import { IconBookmark, IconLock, IconUpload, IconTrash } from "@/components/Icons";
+import { useMemo, useState } from "react";
+import { ALL_MOVEMENTS, getSportDef } from "@/lib/catalog";
+import { getLibraryMovement } from "@/lib/library";
+import { computeMeasures } from "@/lib/measures";
+import { rangeFor, SOURCES, sourcesFor } from "@/lib/research";
+import { useStore } from "@/lib/store";
+import { boneLengths, DEFAULT_CAMERA, type Camera } from "@/lib/skeleton";
+import { duration, poseAt, retargetMotion } from "@/lib/motion";
+import { currentPhase } from "@/lib/analysis";
+import { PageTitle, StageChips } from "@/components/flow";
+import { Stage } from "@/components/Stage";
+import { Figure } from "@/components/Figure";
+import { usePlayback, usePlayerKeys } from "@/components/usePlayback";
+import { IconPause, IconPlay, IconRotate } from "@/components/Icons";
+import { jointFor } from "./flow/shared";
 import { Loading, NotFound } from "./common";
 
+/** "View model": the research-based model for a movement, built to the athlete's proportions. */
 export function ReferenceView({ id }: { id: string }) {
   const s = useStore();
-  const router = useRouter();
+  const mv = ALL_MOVEMENTS.find((m) => m.id === id || m.libraryId === id);
+  const lib = mv?.libraryId ? getLibraryMovement(mv.libraryId) : null;
+  const model = useMemo(() => (lib ? retargetMotion(lib.motion, s.avatar, { matchHand: true }) : null), [lib, s.avatar]);
+  const measures = useMemo(() => (lib && mv ? computeMeasures(lib.motion, mv, lib.motion.phases) : []), [lib, mv]);
+  const pb = usePlayback(lib ? duration(lib.motion) : 1, lib?.motion.fps ?? 30, 0.5, lib?.motion.phases.find((p) => p.name === (mv?.variantOf === "serve" ? "Loading" : lib.previewPhase))?.t ?? 0);
+  usePlayerKeys(pb);
+  const [camera, setCamera] = useState<Camera>({ ...DEFAULT_CAMERA, yaw: -20 });
   if (!s.hydrated) return <Loading />;
-  const skill = resolveSkill(id, s);
-  if (!skill) return <NotFound what="movement" href="/explore" label="Explore movements" />;
-  const saved = s.savedMovements.includes(skill.id);
-  const locked = skill.premium && s.profile.plan !== "premium";
+  if (!mv || !lib || !model) return <NotFound what="model" href="/explore" label="Movement library" />;
+  const bl = boneLengths(s.avatar);
+  const stage = currentPhase(lib.motion.phases, pb.t)?.name ?? lib.motion.phases[0].name;
+  const atStage = measures.filter((m) => m.stage === stage);
+  const sources = sourcesFor(mv.id);
+  const locked = getLibraryMovement(mv.libraryId!)?.premium && s.profile.plan !== "premium";
 
-  if (locked)
-    return (
-      <main className="page">
-        <Link href="/explore" className="back-link">
-          ← Explore
-        </Link>
-        <h1 className="e-x h1">{skill.name}</h1>
-        <div className="dark-card" style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: 12 }}>
-          <IconLock size={28} stroke="#FFD60A" />
-          <div style={{ fontSize: 19, fontWeight: 600 }}>Part of the expanded library</div>
-          <p style={{ margin: 0, color: "var(--on-dark-muted)", lineHeight: 1.5 }}>{skill.summary}</p>
-          <Link href="/profile#plan" className="btn btn-yellow" style={{ alignSelf: "flex-start" }}>
-            See Premium
-          </Link>
-        </div>
-      </main>
-    );
-
-  const source = skill.motion.source === "generated" ? "Generated reference" : "Estimated from video";
   return (
-    <MovementStudio
-      title={skill.name}
-      back={{ href: "/explore", label: "Explore" }}
-      motion={skill.motion}
-      avatar={s.avatar}
-      kind="reference"
-      sourceLabel={`${source} · retargeted to you`}
-      initialPhase={skill.previewPhase}
-      speed={s.profile.defaultSpeed}
-      headerActions={
-        <>
-          <span className="badge">{skill.category}</span>
-          <button type="button" className="pill" aria-pressed={saved} onClick={() => actions.toggleSaved(skill.id)}>
-            <IconBookmark size={16} /> {saved ? "Saved" : "Save"}
-          </button>
-          {skill.custom && (
-            <button
-              type="button"
-              className="pill"
-              aria-label="Delete reference"
-              onClick={() => {
-                if (confirm(`Delete "${skill.name}"?`)) {
-                  actions.deleteReference(skill.id);
-                  router.push("/explore");
-                }
-              }}
+    <main className="flow-page">
+      <div>
+        <Link href="/explore" className="back-link">
+          ← Movement library
+        </Link>
+      </div>
+      <PageTitle title={mv.name} lead={`${getSportDef(mv.sport)?.name} · ${mv.model} · ${mv.camera.toLowerCase()} camera. ${lib.summary}`} />
+      {locked ? (
+        <div className="dark-card" style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ fontSize: 19, fontWeight: 600 }}>This model is part of Premium</div>
+          <p style={{ margin: 0, color: "var(--on-dark-muted)" }}>You can still analyse your own {mv.name.toLowerCase()} on the free plan.</p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Link href="/profile#plan" className="btn btn-yellow">
+              See Premium
+            </Link>
+            <Link href={`/analyze/video?movement=${mv.id}`} className="btn" style={{ background: "rgba(255,255,255,.14)" }}>
+              Analyse mine
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 32, alignItems: "flex-start" }}>
+          <section style={{ flex: "1.6 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+            <Stage
+              camera={camera}
+              onCamera={setCamera}
+              avatarHeight={bl.height}
+              height={520}
+              ground="shadow"
+              ariaLabel={`Model of ${mv.name.toLowerCase()} at the ${stage} stage`}
+              overlay={
+                <>
+                  <span className="tag-light" style={{ left: 12, top: 12 }}>
+                    Model · your proportions
+                  </span>
+                  <div style={{ position: "absolute", right: 12, top: 12, display: "flex", gap: 8 }} onPointerDown={(e) => e.stopPropagation()}>
+                    <button type="button" className="icon-btn" style={{ background: "#fff", color: "#140B2B", width: 40, height: 40 }} aria-label="Rotate view" onClick={() => setCamera({ ...camera, yaw: camera.yaw + 45 })}>
+                      <IconRotate size={18} />
+                    </button>
+                    <button type="button" className="icon-btn" style={{ background: "#fff", color: "#140B2B", width: 40, height: 40 }} aria-label={pb.playing ? "Pause" : "Play"} onClick={pb.toggle}>
+                      {pb.playing ? <IconPause size={18} /> : <IconPlay size={18} />}
+                    </button>
+                  </div>
+                </>
+              }
             >
-              <IconTrash size={16} />
-            </button>
-          )}
-        </>
-      }
-      asideTop={
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5 }}>{skill.summary}</p>
-          {skill.cues && (
+              <Figure
+                pose={poseAt(model.poses, lib.motion.fps, pb.t)}
+                hand={model.hand}
+                height={bl.height}
+                yaw={camera.yaw}
+                variant="mannequin"
+                racquet={!!lib.motion.implement}
+                marks={pb.playing ? [] : atStage.slice(0, 2).map((m) => ({ joint: jointFor(m.key, model.hand), label: `~${m.value}°` }))}
+              />
+            </Stage>
+            <StageChips stages={lib.motion.phases.map((p) => p.name)} current={stage} onPick={(n) => (pb.pause(), pb.setT(measures.find((m) => m.stage === n)?.t ?? lib.motion.phases.find((p) => p.name === n)!.t))} />
+          </section>
+          <aside style={{ flex: "1 1 340px", display: "flex", flexDirection: "column", gap: 14 }}>
             <div>
-              <div className="label" style={{ marginBottom: 6 }}>
-                Things to watch
-              </div>
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.6 }}>
-                {skill.cues.map((c) => (
+              <h2 className="eyebrow muted" style={{ margin: "0 0 8px" }}>
+                THINGS TO WATCH
+              </h2>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 15, lineHeight: 1.7, listStyle: "disc" }}>
+                {lib.cues.map((c) => (
                   <li key={c}>{c}</li>
                 ))}
               </ul>
             </div>
-          )}
+            {measures.length > 0 && (
+              <div>
+                <h2 className="eyebrow muted" style={{ margin: "0 0 4px" }}>
+                  WHAT THE MODEL SHOWS
+                </h2>
+                {measures.map((m) => {
+                  const r = rangeFor(mv.id, m.key);
+                  return (
+                    <div key={m.key + m.stage} style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                        <span style={{ fontWeight: 600 }}>
+                          {m.label} <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>· {m.stage}</span>
+                        </span>
+                        <span className="e-n" style={{ fontSize: 22 }}>
+                          {m.value}°
+                        </span>
+                      </div>
+                      <div className="muted" style={{ fontSize: 13 }}>
+                        {r ? `Published: ${r.note} · ${r.sources.map((x) => SOURCES[x].short).join(", ")}` : "No published range on file"}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <p className="muted" style={{ fontSize: 12, lineHeight: 1.6, margin: 0 }}>
+              {sources.length ? "The model is posed inside the published ranges and scaled to your height and limb lengths. " : "This model is a hand-authored reference, not built from published ranges. "}
+              It shows one well-studied pattern, not the only correct way to move, and not a guarantee it&apos;s safe for your body.
+            </p>
+            <div>
+              <Link href={`/analyze/video?movement=${mv.id}`} className="btn btn-yellow">
+                Analyse mine
+              </Link>
+            </div>
+          </aside>
         </div>
-      }
-      asideBottom={() => (
-        <p className="muted" style={{ fontSize: 12, lineHeight: 1.5, margin: 0 }}>
-          This shows the reference applied to your avatar&apos;s proportions. It&apos;s one way to perform the skill — not proof
-          that your body can or should move this way. Build up gradually, and work with a coach for anything new or
-          high-load.
-        </p>
       )}
-      cta={{ href: `/movements/upload?skill=${skill.id}`, label: "Upload your attempt", icon: <IconUpload size={18} /> }}
-    />
+    </main>
   );
 }
