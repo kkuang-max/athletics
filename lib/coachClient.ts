@@ -3,7 +3,7 @@
 import type { Avatar } from "./skeleton";
 import { jointAngles, J, boneLengths } from "./skeleton";
 import { type Motion, duration, poseAt, retargetMotion } from "./motion";
-import type { AnalyzeRequest, CoachAnalysis, PoseSample } from "./coach";
+import { CoachAnalysisSchema, type AnalyzeRequest, type CoachAnalysis, type PoseSample } from "./coach";
 import { keyPositionDiffs } from "./progress";
 
 /** Summarise a reconstructed motion at the frame times sent to the AI. */
@@ -49,6 +49,7 @@ export async function requestAnalysis(body: AnalyzeRequest, signal?: AbortSignal
   }, CLIENT_TIMEOUT_MS);
   const onAbort = () => controller.abort();
   signal?.addEventListener("abort", onAbort);
+  if (signal?.aborted) controller.abort();
   try {
     const res = await fetch("/api/analyze", {
       method: "POST",
@@ -57,7 +58,11 @@ export async function requestAnalysis(body: AnalyzeRequest, signal?: AbortSignal
       signal: controller.signal,
     });
     const json = await res.json().catch(() => ({}));
-    if (res.ok && json.analysis) return json.analysis as CoachAnalysis;
+    if (res.ok && json.analysis) {
+      const parsed = CoachAnalysisSchema.safeParse(json.analysis);
+      if (!parsed.success) throw new Error("The AI coach returned incomplete feedback. Try again from your report.");
+      return parsed.data;
+    }
     if (json.error) throw new Error(json.error);
     if (res.status === 504 || res.status === 524)
       throw new Error("The AI coach ran out of time on the server. Try a shorter clip, or tap Get AI feedback to retry.");

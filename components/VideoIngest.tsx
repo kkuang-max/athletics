@@ -73,6 +73,17 @@ export function VideoIngest({
     if (url) URL.revokeObjectURL(url);
   }, [url]);
 
+  useEffect(() => {
+    if (!url || videoDur > 0 || step !== "trim") return;
+    const id = setTimeout(() => {
+      setError("This browser could not read the clip. Try another video, or export it as H.264 MP4 or VP9 WebM.");
+      setStep("error");
+    }, 15000);
+    return () => clearTimeout(id);
+  }, [url, videoDur, step]);
+
+  useEffect(() => () => abort.current?.abort(), []);
+
   const acceptBlob = (blob: Blob) => {
     if (url) URL.revokeObjectURL(url);
     const u = URL.createObjectURL(blob);
@@ -168,6 +179,10 @@ export function VideoIngest({
             playsInline
             muted
             style={{ width: "100%", maxHeight: 420, borderRadius: 20, background: "#140B2B" }}
+            onError={() => {
+              setError("This video could not be decoded. Choose another clip or export it as H.264 MP4 or VP9 WebM.");
+              setStep("error");
+            }}
             onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
             onSeeked={(e) => setNow(e.currentTarget.currentTime)}
             onLoadedMetadata={(e) => {

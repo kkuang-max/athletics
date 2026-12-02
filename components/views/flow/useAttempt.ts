@@ -55,7 +55,7 @@ export function useAttempt(id: string) {
     const base = `/movements/${attempt.id}`;
     const model = getModel(movement);
     const same = s.attempts
-      .filter((a) => (a.movementId ?? a.skillId) === (attempt.movementId ?? attempt.skillId) && a.createdAt < attempt.createdAt)
+      .filter((a) => !!a.sample === !!attempt.sample && (a.movementId ?? a.skillId) === (attempt.movementId ?? attempt.skillId) && a.createdAt < attempt.createdAt)
       .sort((a, b) => b.createdAt - a.createdAt);
     return {
       attempt,

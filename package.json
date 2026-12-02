@@ -9,7 +9,9 @@
     "prebuild": "node scripts/copy-mediapipe.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test tests/*.test.ts",
+    "check:reference": "tsx scripts/check-reference.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
@@ -29,6 +31,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.4",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

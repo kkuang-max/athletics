@@ -34,7 +34,7 @@ export function HomeView() {
         <p className="muted" style={{ margin: "8px 0 0", fontSize: 15 }}>
           {sorted.length
             ? "Your latest report, what you're working on, and everything you've analysed."
-            : "Upload a clip in any of 15 sports. We measure your movement, compare it with published research and an AI coach tells you what to fix."}
+            : "See a movement on your own body model, practise one change, and track your progress across attempts."}
         </p>
       </div>
 
@@ -53,6 +53,7 @@ export function HomeView() {
             </span>
           </Link>
           <FocusCard attempts={sorted} />
+          <Link href="/progress" className="btn btn-outline">Visualize my improvement</Link>
         </aside>
       </div>
 
@@ -105,7 +106,7 @@ function LatestCard({ a }: { a: Attempt }) {
     : (a.analysis?.fixes ?? []).slice(0, 3).map((f) => ({ text: f.title, bad: true }));
   return (
     <div className="stage" style={{ height: 436, borderRadius: 28, display: "flex" }}>
-      <div style={{ position: "relative", zIndex: 1, padding: 32, display: "flex", flexDirection: "column", justifyContent: "space-between", maxWidth: "52%", minWidth: 260 }}>
+      <div style={{ position: "relative", zIndex: 1, padding: 32, display: "flex", flexDirection: "column", justifyContent: "space-between", maxWidth: "56%", minWidth: 0 }}>
         <div>
           <div className="eyebrow" style={{ color: "#FFD60A" }}>
             LATEST REPORT · {shortDate(a.createdAt)}
@@ -214,7 +215,7 @@ function EmptyHero({ onSamples }: { onSamples: () => void }) {
   const model = retargetMotion(lib.motion, s.avatar, { matchHand: true });
   return (
     <div className="stage" style={{ height: 436, borderRadius: 28, display: "flex" }}>
-      <div style={{ position: "relative", zIndex: 1, padding: 32, display: "flex", flexDirection: "column", justifyContent: "space-between", maxWidth: 420 }}>
+      <div style={{ position: "relative", zIndex: 1, padding: 32, display: "flex", flexDirection: "column", justifyContent: "space-between", maxWidth: "58%" }}>
         <div>
           <div className="eyebrow" style={{ color: "#FFD60A" }}>
             START HERE

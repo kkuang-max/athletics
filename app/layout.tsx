@@ -8,6 +8,7 @@ import "@fontsource/barlow-condensed/600.css";
 import "@fontsource/barlow-condensed/800-italic.css";
 import { AppHeader } from "@/components/AppHeader";
 import "./globals.css";
+import { StorageNotice } from "@/components/StorageNotice";
 
 export const metadata: Metadata = {
   title: { default: "MotionMirror", template: "%s · MotionMirror" },
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en">
       <body>
         <AppHeader />
+        <StorageNotice />
         {children}
       </body>
     </html>

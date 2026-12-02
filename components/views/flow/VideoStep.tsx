@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getMovement, getSportDef, SPORTS } from "@/lib/catalog";
-import { useStore, FREE_LIMITS, analysesThisMonth } from "@/lib/store";
+import { useStore } from "@/lib/store";
 import { filmstrip, MAX_CLIP_SECONDS } from "@/lib/pose";
 import { checkFootage, type CheckItem } from "@/lib/footage";
 import { startAnalysis } from "@/lib/job";
@@ -39,6 +39,12 @@ export function VideoStep() {
     if (url) URL.revokeObjectURL(url);
   }, [url]);
 
+  useEffect(() => {
+    if (!url || meta.dur > 0) return;
+    const id = setTimeout(() => setError("This browser could not read the clip. Choose another video or export it as H.264 MP4 or VP9 WebM."), 15000);
+    return () => clearTimeout(id);
+  }, [url, meta.dur]);
+
   // filmstrip for trimming
   useEffect(() => {
     if (!url || !meta.dur) return;
@@ -69,9 +75,6 @@ export function VideoStep() {
   }, [checkKey, url, meta.dur, range, movement.camera, athleteHand]);
 
   if (!s.hydrated) return <Loading />;
-  const premium = s.profile.plan === "premium";
-  const used = analysesThisMonth(s);
-  const atLimit = !premium && used >= FREE_LIMITS.analysesPerMonth;
   const clip = range[1] - range[0];
   const variants = movement.variantOf ? sport.movements.filter((m) => m.variantOf === movement.variantOf) : [];
 
@@ -154,6 +157,7 @@ export function VideoStep() {
                   muted
                   playsInline
                   style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }}
+                  onError={() => setError("This video could not be decoded. Choose another clip or export it as H.264 MP4 or VP9 WebM.")}
                   onLoadedMetadata={(e) => {
                     const v = e.currentTarget;
                     const d = Number.isFinite(v.duration) ? v.duration : 0;
@@ -278,14 +282,6 @@ export function VideoStep() {
               <input className="input" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="e.g. more power without losing control" maxLength={140} />
             </label>
           </div>
-          {atLimit && (
-            <div className="dark-card" style={{ fontSize: 14 }}>
-              You&apos;ve used {used} of {FREE_LIMITS.analysesPerMonth} free analyses this month.{" "}
-              <Link href="/profile#plan" style={{ color: "#FFD60A" }}>
-                See Premium
-              </Link>
-            </div>
-          )}
           {error && (
             <div role="alert" style={{ color: "#C2410C", fontSize: 14 }}>
               {error}
@@ -295,7 +291,7 @@ export function VideoStep() {
             <Link href={`/analyze?movement=${movement.id}`} className="btn btn-outline">
               Back
             </Link>
-            <button type="button" className="btn btn-yellow" disabled={!file || !meta.dur || atLimit} onClick={analyze}>
+            <button type="button" className="btn btn-yellow" disabled={!file || !meta.dur} onClick={analyze}>
               Analyze video
             </button>
           </div>

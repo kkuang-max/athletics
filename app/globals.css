@@ -680,3 +680,81 @@ main ol:not([style*="list-style"]) {
   border-color: var(--ink);
   opacity: 1;
 }
+
+/* Progress and movement rehearsal share the studio's purple, orange and yellow. */
+::selection { background: #ffd60a; color: #140b2b; }
+input, textarea { caret-color: var(--ink); }
+a { text-underline-offset: 3px; }
+.journey-page { gap: 36px; }
+.journey-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 24px; }
+.journey-heading h1 { margin: 0; font-size: clamp(42px, 6vw, 64px); line-height: .95; }
+.journey-heading p { margin: 12px 0 0; line-height: 1.6; }
+.journey-heading > .field { flex: 0 1 300px; width: 100%; }
+.rehearsal-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 36px; }
+.rehearsal-player, .rehearsal-copy { min-width: 0; }
+.rehearsal-player { display: flex; flex-direction: column; gap: 16px; }
+.rehearsal-overlay { position: absolute; inset: 18px 18px auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--on-dark-muted); font-size: 13px; pointer-events: none; }
+.rehearsal-overlay button { pointer-events: auto; color: var(--ink); background: white; }
+.rehearsal-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
+.rehearsal-copy h2 { font-size: clamp(30px, 4vw, 42px); line-height: 1; margin: 0; }
+.rehearsal-copy > p { margin: 0; line-height: 1.65; max-width: 65ch; }
+.rehearsal-copy .field { width: 100%; }
+.rehearsal-transport { display: flex; gap: 16px; align-items: center; }
+.rehearsal-transport > input { flex: 1; min-width: 40px; }
+.journey-page input[type=range] { accent-color: var(--ink); min-height: 28px; cursor: pointer; }
+.blend-control { display: flex; flex-direction: column; gap: 10px; width: 100%; padding-top: 4px; }
+.blend-control > span { display: flex; justify-content: space-between; gap: 12px; }
+.blend-control b { font-variant-numeric: tabular-nums; }
+.blend-control small { color: var(--muted); }
+.ghost-option { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.ghost-option input, .practice-goals input { width: 20px; height: 20px; accent-color: var(--ink); flex: none; }
+.rehearsal-cue { padding-top: 18px; border-top: 1px solid var(--line); width: 100%; }
+.rehearsal-cue h3 { margin: 0 0 8px; font-size: 16px; }
+.rehearsal-cue p { margin: 0 0 8px; font-size: 14px; line-height: 1.65; }
+.rehearsal-empty { display: flex; flex-wrap: wrap; gap: 12px; }
+.rehearsal-empty p { flex-basis: 100%; line-height: 1.65; margin: 0; }
+.journey-fine { font-size: 12px; line-height: 1.7; color: var(--muted); }
+.journey-bottom { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 36px; padding-top: 32px; border-top: 1px solid var(--line); }
+.journey-bottom h2 { font-size: 32px; line-height: 1.05; margin: 0 0 12px; }
+.journey-bottom h3 { font-size: 16px; margin: 0 0 12px; }
+.journey-history > p { line-height: 1.65; }
+.journey-history > .field { max-width: 420px; margin-top: 20px; }
+.trend-summary { display: flex; gap: 16px; align-items: center; margin-top: 22px; }
+.trend-summary strong { font-family: var(--font-display); font-size: 40px; font-weight: 600; }
+.trend-summary span { max-width: 35ch; font-size: 14px; color: var(--muted); }
+.journey-chart { display: block; width: 100%; height: auto; margin: 12px 0; }
+.attempt-history { margin: 24px 0; max-height: 360px; overflow-y: auto; scrollbar-color: var(--lavender) var(--soft); }
+.attempt-history a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 4px; border-bottom: 1px solid var(--line); text-decoration: none; font-size: 14px; }
+.attempt-history a > span:first-child { display: flex; flex-direction: column; gap: 5px; }
+.attempt-history small { color: var(--muted); }
+.journey-practice { background: var(--soft); padding: 28px; border-radius: 24px; align-self: start; overflow-wrap: anywhere; }
+.journey-practice form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.journey-practice .field { width: 100%; }
+.practice-goals { list-style: none; padding: 0; margin: 16px 0 24px; }
+.practice-goals li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.practice-goals label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.text-action { border: 0; background: none; padding: 8px 0; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.practice-log-form { padding-top: 20px; border-top: 1px solid var(--line); }
+.practice-log-fields { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 14px; width: 100%; }
+.practice-log-fields small { font-weight: 400; }
+.practice-sessions { margin-top: 28px; }
+.practice-sessions > div { padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.practice-sessions p { margin: 8px 0 0; line-height: 1.6; white-space: pre-wrap; }
+.focus-saved { font-size: 14px; color: var(--stage-1); }
+.storage-warning { margin: 16px auto; padding: 16px 24px; max-width: 1200px; color: #7c2d12; background: #fff0df; line-height: 1.6; }
+@media (max-width: 900px) {
+  .rehearsal-layout, .journey-bottom { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .rehearsal-copy h2 br { display: none; }
+  .journey-heading > .field { flex-basis: 100%; }
+}
+@media (max-width: 600px) {
+  .journey-practice { padding: 22px 18px; }
+  .practice-log-fields { grid-template-columns: 1fr; }
+  .journey-page .input { font-size: 16px; }
+  .rehearsal-transport { gap: 8px; }
+  .rehearsal-overlay { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+.custom-reference-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.custom-reference-row a { display: flex; flex-direction: column; gap: 8px; text-decoration: none; }
+.custom-reference-row span { font-size: 13px; }

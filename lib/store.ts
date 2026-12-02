@@ -61,6 +61,8 @@ export type CustomReference = {
 
 export type Goal = { id: string; text: string; skillId?: string; done: boolean; createdAt: number };
 
+export type PracticeSession = { id: string; movementId: string; createdAt: number; minutes: number; note: string };
+
 export type SportEntry = { id: string; level: string; hand: "r" | "l" };
 export type Focus = { movementId: string; key: string; label: string; setAt: number };
 
@@ -85,6 +87,8 @@ export type State = {
   references: CustomReference[];
   savedMovements: string[];
   techniqueGoals: Goal[];
+  practiceSessions: PracticeSession[];
+  storageError?: boolean;
 };
 
 const KEY = "motionmirror:v1";
@@ -107,6 +111,7 @@ export const INITIAL_STATE: State = {
   references: [],
   savedMovements: [],
   techniqueGoals: [],
+  practiceSessions: [],
 };
 
 export const FREE_LIMITS = { attempts: 10, analysesPerMonth: 5, references: 1 };
@@ -150,9 +155,11 @@ function load() {
 
 function persist() {
   try {
+    state = { ...state, storageError: false };
     window.localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
-    // Quota exceeded or storage blocked; keep working in memory.
+    // Preserve the live session, but tell the athlete it has not been saved.
+    state = { ...state, storageError: true };
   }
 }
 
@@ -171,7 +178,8 @@ export function setState(fn: (s: State) => State) {
 function subscribe(l: () => void) {
   listeners.add(l);
   const onStorage = (e: StorageEvent) => {
-    if (e.key === KEY) {
+    if (e.key === KEY || e.key === null) {
+      state = INITIAL_STATE;
       loaded = false;
       load();
       l();
@@ -198,6 +206,13 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 
 // ---------- actions ----------
 export const actions = {
+  logPractice(movementId: string, minutes: number, note: string) {
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 600) return;
+    setState((s) => ({ ...s, practiceSessions: [{ id: uid(), movementId, createdAt: Date.now(), minutes: Math.round(minutes), note: note.trim().slice(0, 1000) }, ...s.practiceSessions] }));
+  },
+  deletePractice(id: string) {
+    setState((s) => ({ ...s, practiceSessions: s.practiceSessions.filter((p) => p.id !== id) }));
+  },
   updateProfile(p: Partial<Profile>) {
     setState((s) => ({ ...s, profile: { ...s.profile, ...p } }));
   },
@@ -296,6 +311,8 @@ export const actions = {
     setState((s) => ({ ...s, techniqueGoals: s.techniqueGoals.filter((g) => g.id !== id) }));
   },
   loadSamples(): string {
+    const existing = getState().attempts.filter((a) => a.sample).sort((a, b) => b.createdAt - a.createdAt);
+    if (existing.length) return existing[0].id;
     const now = Date.now();
     const day = 86400000;
     const specs: [number, number, number, [number, number] | null][] = [

@@ -98,14 +98,21 @@ function Inner({ ctx, avatar, level }: { ctx: AttemptCtx; avatar: Avatar; level:
         await navigator.clipboard.writeText(lines);
         setShared("Report summary copied. Paste it into a message to your coach.");
       }
-    } catch {
-      /* share sheet dismissed */
+    } catch (error) {
+      if ((error as Error).name !== "AbortError") {
+        const url = URL.createObjectURL(new Blob([lines], { type: "text/plain" }));
+        const link = document.createElement("a");
+        link.href = url; link.download = "motionmirror-report.txt"; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setShared("Report summary downloaded. Attach it to a message to your coach.");
+      }
     }
   };
 
   return (
     <main className="flow-page">
       <Stepper current={5} hrefs={ctx.hrefs} />
+      <Link href={`/progress?movement=${encodeURIComponent(movement.id)}`} className="back-link">Visualize improvement &amp; plan practice</Link>
       <PageTitle title="Feedback report" lead="What we measured, how it compares with the research, and what to practise next." right={<span className="muted" style={{ fontSize: 13 }}>{metaLine(ctx)}</span>} />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 40, alignItems: "flex-start" }}>
         <section style={{ flex: "2.6 1 600px", minWidth: 0, display: "flex", flexDirection: "column", gap: 28 }}>
@@ -216,7 +223,7 @@ function Inner({ ctx, avatar, level }: { ctx: AttemptCtx; avatar: Avatar; level:
           {!a && !attempt.sample && (
             <div className="soft-card" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ flex: "1 1 300px", fontSize: 14 }}>{attempt.analysisError ? `AI feedback failed: ${attempt.analysisError}` : "No AI coach feedback for this attempt yet."}</span>
-              <button type="button" className="btn btn-sm" onClick={retry} disabled={busy || !(attempt.frames?.length || attempt.motion)}>
+              <button type="button" className="btn btn-sm" onClick={retry} disabled={busy || !attempt.frames?.length}>
                 {busy ? "AI coach is reviewing…" : "Get AI feedback"}
               </button>
               {err && (

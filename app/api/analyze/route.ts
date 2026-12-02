@@ -1,6 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { CoachAnalysisSchema, type AnalyzeRequest } from "@/lib/coach";
+import {
+  CoachAnalysisSchema,
+  AnalyzeRequestSchema,
+  type AnalyzeRequest,
+} from "@/lib/coach";
 
 export const maxDuration = 120;
 
@@ -24,38 +28,67 @@ Your job:
 - Don't diagnose injuries or give medical advice. If the movement looks risky (e.g. heavy lifts, landings, inverted skills, shallow-water dives), mention supervision or a qualified coach in safety_note.`;
 
 function parseDataUrl(url: string) {
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url);
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+    url,
+  );
   if (!m) return null;
-  return { media_type: m[1] as "image/jpeg" | "image/png" | "image/webp", data: m[2] };
+  return {
+    media_type: m[1] as "image/jpeg" | "image/png" | "image/webp",
+    data: m[2],
+  };
 }
 
 export async function POST(request: Request) {
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
     return Response.json(
-      { error: "AI feedback isn't configured on this server. Set ANTHROPIC_API_KEY and restart." },
+      {
+        error:
+          "AI feedback isn't configured on this server. Set ANTHROPIC_API_KEY and restart.",
+      },
       { status: 503 },
     );
   }
 
+  if (Number(request.headers.get("content-length")) > 16_000_000) {
+    return Response.json(
+      { error: "This clip is too large. Trim it shorter and try again." },
+      { status: 413 },
+    );
+  }
   let body: AnalyzeRequest;
   try {
-    body = (await request.json()) as AnalyzeRequest;
+    const parsed = AnalyzeRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return Response.json(
+        {
+          error:
+            "Invalid analysis data. Check the movement and upload the clip again.",
+        },
+        { status: 400 },
+      );
+    body = parsed.data;
   } catch {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
-  }
-  if (!body?.sport || !body?.skill || !Array.isArray(body.frames)) {
-    return Response.json({ error: "sport, skill and frames are required." }, { status: 400 });
   }
   const frames = body.frames.slice(0, MAX_FRAMES);
   const images: Anthropic.Beta.BetaContentBlockParam[] = [];
   frames.forEach((f, i) => {
     const img = parseDataUrl(f.dataUrl);
     if (!img || img.data.length > MAX_FRAME_BYTES) return;
-    images.push({ type: "text", text: `Frame ${i + 1} (t = ${f.t.toFixed(2)}s)` });
-    images.push({ type: "image", source: { type: "base64", media_type: img.media_type, data: img.data } });
+    images.push({
+      type: "text",
+      text: `Frame ${i + 1} (t = ${f.t.toFixed(2)}s)`,
+    });
+    images.push({
+      type: "image",
+      source: { type: "base64", media_type: img.media_type, data: img.data },
+    });
   });
   if (images.length === 0 && !body.pose) {
-    return Response.json({ error: "No usable frames or pose data to analyse." }, { status: 400 });
+    return Response.json(
+      { error: "No usable frames or pose data to analyse." },
+      { status: 400 },
+    );
   }
 
   const side = body.hand === "l" ? "left" : "right";
@@ -77,9 +110,13 @@ export async function POST(request: Request) {
               `, ${side} wrist ${s.wristAboveHead >= 0 ? "above" : "below"} head by ${Math.abs(Math.round(s.wristAboveHead))}% of height`,
           )
           .join("\n") +
-        (body.pose.issues.length ? `\n  Reconstruction caveats: ${body.pose.issues.join(" ")}` : "")
+        (body.pose.issues.length
+          ? `\n  Reconstruction caveats: ${body.pose.issues.join(" ")}`
+          : "")
       : "Pose reconstruction: not available for this clip (judge from the frames).",
-    body.stages?.length ? `This movement's stages, in order: ${body.stages.join(", ")}. Report the start time of each in "stages".` : null,
+    body.stages?.length
+      ? `This movement's stages, in order: ${body.stages.join(", ")}. Report the start time of each in "stages".`
+      : null,
     body.measures?.length
       ? "Angles measured from the video (estimates):\n" +
         body.measures
@@ -92,7 +129,9 @@ export async function POST(request: Request) {
       : null,
     body.reference
       ? `Compared with the reference model "${body.reference.name}", the largest positional difference at each phase:\n` +
-        body.reference.differences.map((d) => `  ${d.phase}: ${d.detail ?? "close to reference"}`).join("\n")
+        body.reference.differences
+          .map((d) => `  ${d.phase}: ${d.detail ?? "close to reference"}`)
+          .join("\n")
       : null,
   ]
     .filter(Boolean)
@@ -105,40 +144,70 @@ export async function POST(request: Request) {
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { effort: "medium", format: betaZodOutputFormat(CoachAnalysisSchema) },
+      output_config: {
+        effort: "medium",
+        format: betaZodOutputFormat(CoachAnalysisSchema),
+      },
       system: SYSTEM,
       messages: [
         {
           role: "user",
           content: [
             ...images,
-            { type: "text", text: `${context}\n\nAssess this ${body.skill.toLowerCase()} and tell me what to fix.` },
+            {
+              type: "text",
+              text: `${context}\n\nAssess this ${body.skill.toLowerCase()} and tell me what to fix.`,
+            },
           ],
         },
       ],
     });
 
     if (response.stop_reason === "refusal") {
-      return Response.json({ error: "The AI coach declined to review this clip." }, { status: 422 });
+      return Response.json(
+        { error: "The AI coach declined to review this clip." },
+        { status: 422 },
+      );
     }
     const analysis = response.parsed_output;
     if (!analysis) {
-      return Response.json({ error: "The AI coach returned an unreadable response. Try again." }, { status: 502 });
+      return Response.json(
+        { error: "The AI coach returned an unreadable response. Try again." },
+        { status: 502 },
+      );
     }
-    analysis.accuracy = Math.max(0, Math.min(100, Math.round(analysis.accuracy)));
+    analysis.accuracy = Math.max(
+      0,
+      Math.min(100, Math.round(analysis.accuracy)),
+    );
     analysis.strengths = analysis.strengths.slice(0, 3);
     analysis.fixes = analysis.fixes.slice(0, 4);
     return Response.json({ analysis, model: response.model });
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError) {
-      return Response.json({ error: "The server's Anthropic API key was rejected." }, { status: 502 });
+      return Response.json(
+        { error: "The server's Anthropic API key was rejected." },
+        { status: 502 },
+      );
     } else if (error instanceof Anthropic.RateLimitError) {
-      return Response.json({ error: "The AI coach is busy right now. Try again in a minute." }, { status: 429 });
+      return Response.json(
+        { error: "The AI coach is busy right now. Try again in a minute." },
+        { status: 429 },
+      );
     } else if (error instanceof Anthropic.BadRequestError) {
-      return Response.json({ error: `The AI request was rejected: ${error.message}` }, { status: 400 });
+      return Response.json(
+        { error: `The AI request was rejected: ${error.message}` },
+        { status: 400 },
+      );
     } else if (error instanceof Anthropic.APIError) {
-      return Response.json({ error: `AI service error (${error.status}). Try again.` }, { status: 502 });
+      return Response.json(
+        { error: `AI service error (${error.status}). Try again.` },
+        { status: 502 },
+      );
     }
-    return Response.json({ error: "Couldn't reach the AI coach. Check the server's network." }, { status: 502 });
+    return Response.json(
+      { error: "Couldn't reach the AI coach. Check the server's network." },
+      { status: 502 },
+    );
   }
 }

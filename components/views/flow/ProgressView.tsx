@@ -35,6 +35,7 @@ export function ProgressView({ id }: { id: string }) {
     return (
       <main className="flow-page">
         <PageTitle title={`Attempt ${ctx.attempt.number}`} lead={`This is your first ${ctx.movement.name.toLowerCase()} analysis, so there's nothing to compare with yet. Record another attempt to track what changes.`} />
+        <Link href={`/progress?movement=${encodeURIComponent(ctx.movement.id)}`} className="btn btn-yellow">Visualize your next step</Link>
         <div style={{ display: "flex", gap: 8 }}>
           <Link href={`/analyze/video?movement=${ctx.movement.id}`} className="btn btn-yellow">
             Record another
@@ -105,6 +106,7 @@ function Inner({ ctx, prev, avatar }: { ctx: AttemptCtx; prev: Attempt; avatar: 
 
   return (
     <main className="flow-page">
+      <Link href={`/progress?movement=${encodeURIComponent(movement.id)}`} className="back-link">All attempts, visualization &amp; practice</Link>
       <PageTitle
         title={`Attempt ${attempt.number} vs attempt ${prev.number}`}
         lead={`${getSportDef(movement.sport)?.name} · ${movement.name} · measured at the same stages. Attempt ${prev.number} was ${relativeDate(prev.createdAt).toLowerCase()}.`}

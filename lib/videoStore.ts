@@ -21,7 +21,11 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   return new Promise<T>((resolve, reject) => {
     const t = db.transaction(STORE, mode);
     const r = fn(t.objectStore(STORE));
-    r.onsuccess = () => resolve(r.result);
+    let result: T;
+    r.onsuccess = () => { result = r.result; };
+    t.oncomplete = () => resolve(result);
+    t.onabort = () => reject(t.error ?? new Error("Video storage transaction was aborted."));
+    t.onerror = () => reject(t.error);
     r.onerror = () => reject(r.error);
   }).finally(() => db.close());
 }
