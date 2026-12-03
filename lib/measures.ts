@@ -85,6 +85,9 @@ export function computeMeasures(m: Motion, movement: Movement, stages: Phase[]):
   return out;
 }
 
+/** Below this, a joint was guessed rather than seen. */
+const MIN_PICK_CONF = 0.2;
+
 function pick(m: Motion, def: MeasureDef, [t0, t1]: [number, number]) {
   const f0 = Math.max(0, Math.round(t0 * m.fps));
   const f1 = Math.min(m.frames.length - 1, Math.max(f0, Math.round(t1 * m.fps) - 1));
@@ -94,12 +97,14 @@ function pick(m: Motion, def: MeasureDef, [t0, t1]: [number, number]) {
     const conf = jc ? Math.min(...JOINTS_OF[def.key](m.hand).map((j) => jc[J[j as keyof typeof J]] ?? 1)) : m.conf[f] ?? 1;
     return { value: measureValue(p, def.key, m.hand), t: f / m.fps, conf };
   };
-  if (def.pick === "start") return at(f0);
-  if (def.pick === "end") return at(f1);
-  let best = at(f0);
-  for (let f = f0 + 1; f <= f1; f++) {
-    const c = at(f);
-    if (def.pick === "max" ? c.value > best.value : c.value < best.value) best = c;
-  }
+  // Only use frames where the joints were actually seen (not guessed across a
+  // long gap, e.g. while under water), when the stage has any.
+  const all = Array.from({ length: f1 - f0 + 1 }, (_, i) => at(f0 + i));
+  const seen = all.filter((c) => c.conf >= MIN_PICK_CONF);
+  const pool = seen.length ? seen : all;
+  if (def.pick === "start") return pool[0];
+  if (def.pick === "end") return pool[pool.length - 1];
+  let best = pool[0];
+  for (const c of pool) if (def.pick === "max" ? c.value > best.value : c.value < best.value) best = c;
   return best;
 }

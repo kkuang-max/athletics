@@ -1,6 +1,6 @@
 "use client";
 
-import { FootageError, createAngleDetector, loadVideo, seek, toScreen } from "./pose";
+import { FootageError, createAngleDetector, type AngleDetection, loadVideo, seek, toScreen } from "./pose";
 
 export type CheckItem = { id: string; ok: boolean | null; title: string; detail: string };
 
@@ -50,7 +50,7 @@ export async function checkFootage(src: string, start: number, end: number, came
   const samples: S[] = [];
   for (let t = start; t <= end + 1e-6; t += step) {
     await seek(video, t);
-    const d = await detect(video, hint);
+    const d: AngleDetection | null = await detect(video, hint);
     if (d) hint = d.angle;
     samples.push({ t, img: d?.img ?? null });
   }
