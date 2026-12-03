@@ -125,7 +125,7 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
                   </Stage>
                 </div>
                 <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-                  <Stage camera={DEFAULT_CAMERA} onCamera={() => {}} avatarHeight={bl.height} height={250} fit={fit} ground={water ? "none" : "rings"} ariaLabel="Overlay: you as an orange skeleton over the dashed blue model" overlay={<span style={{ position: "absolute", left: 12, top: 10, fontSize: 12, fontWeight: 700 }}>Overlay</span>}>
+                  <Stage camera={DEFAULT_CAMERA} onCamera={() => {}} views={false} avatarHeight={bl.height} height={250} fit={fit} ground={water ? "none" : "rings"} ariaLabel="Overlay: you as an orange skeleton over the dashed blue model" overlay={<span style={{ position: "absolute", left: 12, top: 10, fontSize: 12, fontWeight: 700 }}>Overlay</span>}>
                     <Figure pose={poseAt(model.poses, libMotion.fps, pb.t)} hand={model.hand} height={bl.height} variant="ghost" racquet={false} />
                     {sync && you && attempt.motion && <Figure pose={alignPelvis(poseAt(you.poses, attempt.motion.fps, stageTime(ctx, stage)), poseAt(model.poses, libMotion.fps, pb.t))} hand={you.hand} height={bl.height} variant="you" racquet={false} />}
                   </Stage>

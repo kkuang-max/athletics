@@ -87,6 +87,7 @@ export function ProcessingView() {
             <Stage
               camera={DEFAULT_CAMERA}
               onCamera={() => {}}
+              views={false}
               avatarHeight={bl.height}
               height={460}
               fit={fit}

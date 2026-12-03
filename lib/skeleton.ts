@@ -308,16 +308,36 @@ export function angleLabel(k: AngleKey, hand: "r" | "l") {
 }
 
 // ---------- camera / projection ----------
-export type Camera = { yaw: number; zoom: number; panX: number; panY: number };
-export const DEFAULT_CAMERA: Camera = { yaw: 0, zoom: 1, panX: 0, panY: 0 };
+/**
+ * yaw: turn about the vertical axis (degrees). pitch: tilt of the viewpoint,
+ * +90 looking straight down from above, −90 straight up from below.
+ */
+export type Camera = { yaw: number; pitch?: number; zoom: number; panX: number; panY: number };
+export const DEFAULT_CAMERA: Camera = { yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0 };
 
-/** Orthographic projection after rotating about the vertical axis through the centre. */
-export function project(v: Vec3, yawDeg: number): { x: number; y: number; d: number } {
+/** Where the viewpoint tilts around: a height in the scene (DU). */
+export type Tilt = { pitch: number; pivotY: number };
+export const NO_TILT: Tilt = { pitch: 0, pivotY: 0 };
+
+/**
+ * Orthographic projection: turn about the vertical axis through the centre,
+ * then tilt the viewpoint up or down about a horizontal axis at `tilt.pivotY`.
+ * `d` is depth toward the viewer (for draw order).
+ */
+export function project(v: Vec3, yawDeg: number, tilt: Tilt = NO_TILT): { x: number; y: number; d: number } {
   const t = (yawDeg * Math.PI) / 180;
   const c = Math.cos(t);
   const s = Math.sin(t);
   const x = v[0] - CENTER_X;
-  return { x: CENTER_X + x * c + v[2] * s, y: v[1], d: -x * s + v[2] * c };
+  const sx = CENTER_X + x * c + v[2] * s;
+  const d = -x * s + v[2] * c;
+  if (!tilt.pitch) return { x: sx, y: v[1], d };
+  const p = (tilt.pitch * Math.PI) / 180;
+  const cp = Math.cos(p);
+  const sp = Math.sin(p);
+  const dy = v[1] - tilt.pivotY;
+  // from above (p > 0), nearer points sit lower on screen and the head comes toward you
+  return { x: sx, y: tilt.pivotY + dy * cp + d * sp, d: -dy * sp + d * cp };
 }
 
 // ---------- racquet ----------
