@@ -11,7 +11,7 @@ import { poseAt, retargetMotion } from "@/lib/motion";
 import { getLibraryMovement } from "@/lib/library";
 import { useJob } from "@/lib/job";
 import { Figure } from "@/components/Figure";
-import { RecentTable } from "@/components/RecentTable";
+import { RecentList } from "@/components/RecentTable";
 import { IconUpload } from "@/components/Icons";
 import { Loading } from "./common";
 
@@ -38,21 +38,38 @@ export function HomeView() {
         </p>
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
-        <section style={{ flex: "2 1 560px", minWidth: 0 }}>{latest ? <LatestCard a={latest} /> : <EmptyHero onSamples={() => router.push(`/movements/${actions.loadSamples()}/report`)} />}</section>
-        <aside style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: 18 }}>
-          <Link href="/analyze" className="new-card">
-            <span style={{ width: 52, height: 52, borderRadius: 26, background: "#FFD60A", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <IconUpload size={20} />
-            </span>
-            <span className="e-x" style={{ fontSize: 30 }}>
-              New analysis
-            </span>
-            <span className="muted" style={{ fontSize: 14 }}>
-              Upload a clip. Side-on, whole body, 60 fps works best.
-            </span>
-          </Link>
-        </aside>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 32, alignItems: "flex-start" }}>
+        <section style={{ flex: "2 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 18 }}>
+          {latest ? <LatestCard a={latest} /> : <EmptyHero onSamples={() => router.push(`/movements/${actions.loadSamples()}/report`)} />}
+          {latest && (
+            <Link href="/analyze" className="new-card" style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+              <span style={{ width: 52, height: 52, borderRadius: 26, background: "#FFD60A", flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <IconUpload size={20} />
+              </span>
+              <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span className="e-x" style={{ fontSize: 30 }}>
+                  New analysis
+                </span>
+                <span className="muted" style={{ fontSize: 14 }}>
+                  Upload a clip. Side-on, whole body, 60 fps works best.
+                </span>
+              </span>
+            </Link>
+          )}
+        </section>
+        {(sorted.length > 0 || job?.status === "running") && (
+          <aside aria-labelledby="recent-h" style={{ flex: "1 1 320px", minWidth: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
+              <h2 id="recent-h" className="e-x" style={{ fontSize: 30, margin: 0 }}>
+                Recent analyses
+              </h2>
+              <Link href="/movements" style={{ fontWeight: 600, fontSize: 14 }}>
+                All {sorted.length}
+              </Link>
+            </div>
+            <RecentList s={s} attempts={sorted.slice(0, 5)} job={job} />
+          </aside>
+        )}
       </div>
 
       {!s.profile.onboarded && (
@@ -64,19 +81,6 @@ export function HomeView() {
         </div>
       )}
 
-      {(sorted.length > 0 || job?.status === "running") && (
-        <section>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
-            <h2 className="e-x" style={{ fontSize: 34, margin: 0 }}>
-              Recent analyses
-            </h2>
-            <Link href="/movements" style={{ fontWeight: 600, fontSize: 14 }}>
-              All {sorted.length}
-            </Link>
-          </div>
-          <RecentTable s={s} attempts={sorted.slice(0, 5)} job={job} />
-        </section>
-      )}
     </main>
   );
 }
