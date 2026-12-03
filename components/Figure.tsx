@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTilt } from "./viewTilt";
 import {
   J,
   LIMBS,
@@ -57,9 +58,10 @@ export function Figure({
   marks,
 }: Props) {
   const gid = useId().replace(/:/g, "");
+  const tilt = useTilt();
   const k = height / 262.5;
-  const P = pose.map((v) => project(v, yaw));
-  const pelvis = project(pelvisOf(pose), yaw);
+  const P = pose.map((v) => project(v, yaw, tilt));
+  const pelvis = project(pelvisOf(pose), yaw, tilt);
   const pt = (j: JointName) => P[J[j]];
   const inPart = (j: JointName) => partOf(j, hand).includes(isolate);
   const fade = (a: JointName, b: JointName) => (isolate === "full" || (inPart(a) && inPart(b)) ? 1 : 0.18);
@@ -346,8 +348,8 @@ export function Figure({
     const l = Math.hypot(d[0], d[1], d[2]) || 1;
     const len = (kind === "club" ? 0.5 : 0.42) * height;
     const tip: [number, number, number] = [wr[0] + (d[0] / l) * len, wr[1] + (d[1] / l) * len, wr[2] + (d[2] / l) * len];
-    const g = project(wr, yaw);
-    const e = project(tip, yaw);
+    const g = project(wr, yaw, tilt);
+    const e = project(tip, yaw, tilt);
     const ghost = variant === "ghost";
     const sw = (variant === "avatar" || variant === "mannequin" ? 3 : 2.2) * (kind === "bat" ? 1 : 0.8);
     els.push({
@@ -369,9 +371,9 @@ export function Figure({
   }
   if (racquet) {
     const r = racquetOf(pose, hand, { height });
-    const g = project(r.grip, yaw);
-    const th = project(r.throat, yaw);
-    const c = project(r.center, yaw);
+    const g = project(r.grip, yaw, tilt);
+    const th = project(r.throat, yaw, tilt);
+    const c = project(r.center, yaw, tilt);
     const dx = c.x - g.x;
     const dy = c.y - g.y;
     const l2 = Math.hypot(dx, dy) / ((r.center[0] - r.grip[0]) ** 2 + (r.center[1] - r.grip[1]) ** 2 + (r.center[2] - r.grip[2]) ** 2) ** 0.5;
@@ -489,12 +491,13 @@ export function Trajectory({
   dash?: string;
   upTo?: number;
 }) {
+  const tilt = useTilt();
   const step = Math.max(1, Math.floor(poses.length / 90));
   const pts: string[] = [];
   const last = upTo === undefined ? poses.length - 1 : Math.min(poses.length - 1, upTo);
   for (let i = 0; i <= last; i += step) {
     const p = racquet ? racquetOf(poses[i], hand, { height }).center : poses[i][J[`${hand}Wr`]];
-    const q = project(p, yaw);
+    const q = project(p, yaw, tilt);
     pts.push(`${q.x.toFixed(1)},${q.y.toFixed(1)}`);
   }
   if (pts.length < 2) return null;
@@ -513,11 +516,18 @@ export function Trajectory({
 }
 
 export function Ground() {
+  const tilt = useTilt();
+  // the rings are a floor circle seen from slightly above (~10°); tilting the
+  // view opens them up (from above) or flips them (from below)
+  const p = ((tilt.pitch + 10) * Math.PI) / 180;
+  const squash = Math.max(0.02, Math.abs(Math.sin(p)));
+  const cy = tilt.pitch ? project([100, 284, 0], 0, tilt).y : 284;
+  const below = tilt.pitch + 10 < 0;
   return (
-    <g aria-hidden="true">
-      <ellipse cx="100" cy="284" rx="92" ry="16" fill="none" stroke="#B7A9E0" strokeOpacity="0.5" strokeWidth="1.2" />
-      <ellipse cx="100" cy="284" rx="56" ry="9" fill="none" stroke="#B7A9E0" strokeOpacity="0.4" strokeWidth="1" />
-      <line x1="8" y1="284" x2="192" y2="284" stroke="#B7A9E0" strokeOpacity="0.3" strokeWidth="1" />
+    <g aria-hidden="true" opacity={below ? 0.55 : 1}>
+      <ellipse cx="100" cy={cy} rx="92" ry={92 * squash} fill="none" stroke="#B7A9E0" strokeOpacity="0.5" strokeWidth="1.2" strokeDasharray={below ? "4 4" : undefined} />
+      <ellipse cx="100" cy={cy} rx="56" ry={56 * squash} fill="none" stroke="#B7A9E0" strokeOpacity="0.4" strokeWidth="1" strokeDasharray={below ? "4 4" : undefined} />
+      <line x1="8" y1={cy} x2="192" y2={cy} stroke="#B7A9E0" strokeOpacity="0.3" strokeWidth="1" />
       <line x1="100" y1="268" x2="100" y2="300" stroke="#B7A9E0" strokeOpacity="0.3" strokeWidth="1" />
     </g>
   );
