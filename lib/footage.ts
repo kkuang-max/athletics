@@ -1,6 +1,6 @@
 "use client";
 
-import { FootageError, getLandmarker, loadVideo, seek, tick, toScreen } from "./pose";
+import { FootageError, createAngleDetector, loadVideo, seek, toScreen } from "./pose";
 
 export type CheckItem = { id: string; ok: boolean | null; title: string; detail: string };
 
@@ -42,14 +42,17 @@ const fmt = (t: number) => `0:${t.toFixed(1).padStart(4, "0")}`;
  */
 export async function checkFootage(src: string, start: number, end: number, cameraHint: string, hand: "r" | "l"): Promise<CheckItem[]> {
   const items: CheckItem[] = [];
-  const [landmarker, video] = await Promise.all([getLandmarker(), loadVideo(src)]);
+  const detect = createAngleDetector();
+  const video = await loadVideo(src);
+  let hint: number | null = null;
   const step = Math.max(0.2, (end - start) / 24);
   type S = { t: number; img: LM[] | null };
   const samples: S[] = [];
   for (let t = start; t <= end + 1e-6; t += step) {
     await seek(video, t);
-    const res = landmarker.detectForVideo(video, tick(400));
-    samples.push({ t, img: (res.landmarks?.[0] as LM[] | undefined) ?? null });
+    const d = await detect(video, hint);
+    if (d) hint = d.angle;
+    samples.push({ t, img: d?.img ?? null });
   }
   const found = samples.filter((s) => s.img);
   const vis = (s: S, idx: number[]) => idx.every((i) => (s.img![i].visibility ?? 0) > 0.5 && s.img![i].y < 1 && s.img![i].y > 0);

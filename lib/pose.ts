@@ -95,15 +95,20 @@ let clock = 0;
 export const tick = (ms: number) => (clock += ms);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-let landmarkerPromise: Promise<any> | null = null;
-export async function getLandmarker() {
-  if (!landmarkerPromise) {
-    landmarkerPromise = (async () => {
+const landmarkerPromises: Partial<Record<"VIDEO" | "IMAGE", Promise<any>>> = {};
+/**
+ * Shared pose landmarker. VIDEO mode tracks across calls (timestamps must
+ * increase, see `tick`); IMAGE mode treats every call independently, which is
+ * what the any-angle detector needs since it feeds rotated copies of frames.
+ */
+export async function getLandmarker(mode: "VIDEO" | "IMAGE" = "VIDEO") {
+  if (!landmarkerPromises[mode]) {
+    const p = (async () => {
       const vision = await import("@mediapipe/tasks-vision");
       const fileset = await vision.FilesetResolver.forVisionTasks(WASM_PATH);
       const opts = (delegate: "GPU" | "CPU") => ({
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
-        runningMode: "VIDEO" as const,
+        runningMode: mode,
         numPoses: 1,
         minPoseDetectionConfidence: 0.5,
         minPosePresenceConfidence: 0.5,
@@ -115,11 +120,145 @@ export async function getLandmarker() {
         return await vision.PoseLandmarker.createFromOptions(fileset, opts("CPU"));
       }
     })();
-    landmarkerPromise.catch(() => {
-      landmarkerPromise = null;
+    landmarkerPromises[mode] = p;
+    p.catch(() => {
+      delete landmarkerPromises[mode];
     });
   }
-  return landmarkerPromise;
+  return landmarkerPromises[mode]!;
+}
+
+/* ------------------------------------------------------------------ */
+/* Any-angle detection                                                 */
+/* ------------------------------------------------------------------ */
+
+// Shoulders, elbows, wrists, hips, knees, ankles (MediaPipe indices).
+const CORE_LM = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+/** Good enough to stop trying other rotations. */
+const ACCEPT_SCORE = 0.72;
+/** Largest side of the rotated canvas; the model works at 256px anyway. */
+const ROT_MAX = 720;
+
+export type AngleDetection = {
+  /** Image landmarks, normalised to the original (unrotated) frame. */
+  img: LM[];
+  /** World landmarks (metres), rotated back to the original frame's axes. */
+  world: LM[];
+  /** Rotation (degrees, clockwise) the frame was turned to find the body. */
+  angle: number;
+  score: number;
+};
+
+const norm360 = (a: number) => ((Math.round(a) % 360) + 360) % 360;
+const angDist = (a: number, b: number) => {
+  const d = Math.abs(norm360(a) - norm360(b));
+  return Math.min(d, 360 - d);
+};
+
+const scoreOf = (img: LM[]) => CORE_LM.reduce((s, i) => s + (img[i].visibility ?? 0), 0) / CORE_LM.length;
+
+/**
+ * Rotation (degrees clockwise) that turns the body upright, from the torso
+ * direction in a detection (hips → shoulders should point up the image).
+ */
+function uprightAngle(img: LM[], w: number, h: number): number {
+  const ux = ((img[11].x + img[12].x) / 2 - (img[23].x + img[24].x) / 2) * w;
+  const uy = ((img[11].y + img[12].y) / 2 - (img[23].y + img[24].y) / 2) * h;
+  if (Math.hypot(ux, uy) < 1e-6) return 0;
+  const phi = (Math.atan2(uy, ux) * 180) / Math.PI;
+  return norm360(-90 - phi);
+}
+
+/**
+ * Pose detection that works whatever way up the athlete is: upside down in a
+ * flip turn or handstand, horizontal while swimming or diving, mid-somersault.
+ * The pose model only reliably finds upright people, so the frame is rotated
+ * (on a canvas) until the body is upright, detected there, and the landmarks
+ * are rotated back. `hint` is the rotation that worked on the previous frame;
+ * bodies rotate smoothly so it is usually right first time.
+ */
+export function createAngleDetector() {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: false });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const detectAt = (landmarker: any, src: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement, w: number, h: number, angle: number): AngleDetection | null => {
+    if (!ctx || !w || !h) return null;
+    const diag = Math.hypot(w, h);
+    const k = Math.min(1, ROT_MAX / diag);
+    const S = Math.ceil(diag * k);
+    if (canvas.width !== S) {
+      canvas.width = S;
+      canvas.height = S;
+    }
+    const th = (angle * Math.PI) / 180;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, S, S);
+    ctx.translate(S / 2, S / 2);
+    ctx.rotate(th);
+    ctx.drawImage(src, (-w * k) / 2, (-h * k) / 2, w * k, h * k);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+    const res = landmarker.detect(canvas);
+    const rImg = res.landmarks?.[0] as LM[] | undefined;
+    const rWorld = res.worldLandmarks?.[0] as LM[] | undefined;
+    if (!rImg || !rWorld) return null;
+    const c = Math.cos(-th);
+    const s = Math.sin(-th);
+    const img = rImg.map((l) => {
+      const qx = (l.x * S - S / 2) / k;
+      const qy = (l.y * S - S / 2) / k;
+      return {
+        x: (c * qx - s * qy + w / 2) / w,
+        y: (s * qx + c * qy + h / 2) / h,
+        z: (l.z * S) / (k * w),
+        visibility: l.visibility,
+      };
+    });
+    const world = rWorld.map((l) => ({ x: c * l.x - s * l.y, y: s * l.x + c * l.y, z: l.z, visibility: l.visibility }));
+    return { img, world, angle: norm360(angle), score: scoreOf(rImg) };
+  };
+
+  return async function detect(
+    src: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
+    hint: number | null = null,
+  ): Promise<AngleDetection | null> {
+    const landmarker = await getLandmarker("IMAGE");
+    const w = src instanceof HTMLVideoElement ? src.videoWidth : src instanceof HTMLImageElement ? src.naturalWidth : src.width;
+    const h = src instanceof HTMLVideoElement ? src.videoHeight : src instanceof HTMLImageElement ? src.naturalHeight : src.height;
+    const tried: number[] = [];
+    let best: AngleDetection | null = null;
+    const attempt = (a: number) => {
+      a = norm360(a);
+      if (tried.some((t) => angDist(t, a) < 20)) return;
+      tried.push(a);
+      const d = detectAt(landmarker, src, w, h, a);
+      if (d && (!best || d.score > best.score)) best = d;
+    };
+    const good = () => !!best && best.score >= ACCEPT_SCORE;
+
+    const order = [...(hint !== null ? [hint] : []), 0, 180, 90, 270];
+    for (const a of order) {
+      attempt(a);
+      if (good()) break;
+    }
+    // Fine-tune to the body's actual tilt (e.g. 45° mid-somersault). The
+    // landmark model is most accurate on an upright body, so the upright
+    // version wins unless it is clearly less certain.
+    const found = best as AngleDetection | null;
+    if (found) {
+      const up = uprightAngle(found.img, w, h);
+      if (angDist(up, found.angle) >= 25) {
+        const a = norm360(Math.round(up / 15) * 15);
+        const d = tried.some((t) => angDist(t, a) < 20) ? null : detectAt(landmarker, src, w, h, a);
+        tried.push(a);
+        if (d && d.score >= found.score - 0.05) best = d;
+      }
+    }
+    const out = best as AngleDetection | null;
+    return out ? { ...out, angle: norm360(Math.round(uprightAngle(out.img, w, h) / 15) * 15) } : null;
+  };
 }
 
 export function seek(video: HTMLVideoElement, t: number) {
@@ -182,8 +321,9 @@ function toPose(world: LM[], img: LM[]): { pose: Pose; vis: number[] } {
   pose[1] = [shMid[0] + (earMid[0] - shMid[0]) * 0.25, shMid[1] + (earMid[1] - shMid[1]) * 0.25, shMid[2] + (earMid[2] - shMid[2]) * 0.25];
   vis[0] = ((img[0].visibility ?? 0) + (img[7].visibility ?? 0) + (img[8].visibility ?? 0)) / 3;
   vis[1] = (vis[2] + vis[3]) / 2;
-  // stand on the floor: lowest ankle at foot height
-  const low = Math.max(pose[12][1], pose[13][1]);
+  // rest on the floor: lowest joint (usually an ankle; the head or hands when
+  // inverted) at foot height
+  const low = Math.max(...pose.map((v) => v[1]));
   const dy = FOOT_Y - low;
   for (const v of pose) v[1] += dy;
   return { pose, vis };
@@ -242,27 +382,33 @@ export async function extractMotion(
     throw new FootageError(`Trim the clip to ${MAX_CLIP_SECONDS} seconds or less — one repetition works best.`);
 
   opts.onProgress?.(0, "Loading pose model");
-  const landmarker = await getLandmarker();
+  const detect = createAngleDetector();
+  await getLandmarker("IMAGE");
   const video = await loadVideo(src);
   const issues: string[] = [];
   if (Math.min(video.videoWidth, video.videoHeight) < 360)
     issues.push("The video resolution is low, so joint positions are less precise.");
 
-  // Quick pre-scan (2 per second): bail out early when no body can be tracked,
-  // e.g. underwater or horizontal swimming footage.
+  // Quick pre-scan (2 per second): bail out early when no body can be found
+  // at any angle. Also seeds the rotation for the first frame.
+  let hint: number | null = null;
   {
     let hits = 0;
     let n = 0;
     for (let t = start; t <= end; t += 0.5, n++) {
       if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
       await seek(video, t);
-      if (landmarker.detectForVideo(video, tick(500)).landmarks?.[0]) hits++;
+      const d = await detect(video, hint);
+      if (d) {
+        hits++;
+        if (n === 0 || hint === null) hint = d.angle;
+      }
       opts.onProgress?.(0, "Looking for you in the video");
     }
     if (hits / Math.max(1, n) < 0.3)
       throw new FootageError(
         hits === 0
-          ? "The body tracker couldn't find a person in this video (common with underwater or side-lying swimming footage)."
+          ? "The body tracker couldn't find a person in this video (common with murky underwater footage or when the swimmer is very small in frame)."
           : "The body tracker could only find you in a few moments of this video.",
       );
   }
@@ -273,11 +419,14 @@ export async function extractMotion(
     if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     const t = Math.min(end, start + i / SAMPLE_FPS);
     await seek(video, t);
-    const res = landmarker.detectForVideo(video, tick(34));
-    if (res.worldLandmarks?.[0] && res.landmarks?.[0]) {
-      const img = res.landmarks[0] as LM[];
-      const ys = img.map((l) => l.y);
-      raw.push({ ...toPose(res.worldLandmarks[0] as LM[], img), height: Math.max(...ys) - Math.min(...ys), screen: toScreen(img) });
+    const d = await detect(video, hint);
+    if (d) {
+      hint = d.angle;
+      const xs = d.img.map((l) => l.x);
+      const ys = d.img.map((l) => l.y);
+      // body size in frame, whatever its orientation
+      const size = Math.max(Math.max(...ys) - Math.min(...ys), Math.max(...xs) - Math.min(...xs));
+      raw.push({ ...toPose(d.world, d.img), height: size, screen: toScreen(d.img) });
     } else raw.push(null);
     opts.onFrame?.(i, count, raw[raw.length - 1]?.screen ?? null, video);
     opts.onProgress?.((i + 1) / count, "Detecting body landmarks");
@@ -354,7 +503,13 @@ export async function extractMotion(
     screen: screens,
     aspect: (video.videoWidth || 16) / (video.videoHeight || 9),
   };
-  const mean = conf.reduce((s, c) => s + c, 0) / count;
-  const worstMean = jointConf.reduce((s, jc) => s + Math.min(...jc), 0) / count;
-  return { motion, confidence: Math.round(((mean + worstMean) / 2) * 100) / 100, issues };
+  // Tracking quality, independent of camera angle and body orientation: for
+  // each left/right pair use the side facing the camera (filmed side-on, as
+  // swim turns, dives and vaults are, the far limbs are hidden nearly all the
+  // time). The head is left out: it's often under water or tucked. Measures on
+  // hidden limbs still carry their own low confidence.
+  const PAIRS: [number, number][] = [[2, 3], [4, 5], [6, 7], [8, 9], [10, 11], [12, 13]];
+  const seen = jointConf.map((jc) => PAIRS.reduce((s, [r, l]) => s + Math.max(jc[r], jc[l]), 0) / PAIRS.length);
+  const seenMean = seen.reduce((s, c) => s + c, 0) / count;
+  return { motion, confidence: Math.round(seenMean * 100) / 100, issues };
 }
