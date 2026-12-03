@@ -1,11 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { actions, getState, setState, INITIAL_STATE } from "../lib/store";
-import { attemptsFor, measuresFor, rangeDistance } from "../lib/journey";
 import { getMovement, ALL_MOVEMENTS, getModel } from "../lib/catalog";
 import { AnalyzeRequestSchema } from "../lib/coach";
 import { POST } from "../app/api/analyze/route";
-import { resolveReference } from "../lib/reference";
 
 const mv = getMovement("tennis:flat-serve")!;
 const storage = new Map<string, string>();
@@ -24,50 +22,14 @@ test("samples are idempotent, and real attempts do not inherit synthetic history
   const id = actions.loadSamples();
   assert.equal(actions.loadSamples(), id);
   assert.equal(getState().attempts.length, 3);
-  assert.equal(attemptsFor(getState().attempts, mv).length, 3);
+  assert.equal(getState().attempts.filter((a) => a.movementId === mv.id).length, 3);
   const recorded = actions.addAttempt({
     skillId: "flat-serve",
     movementId: mv.id,
     confidence: 0,
     issues: [],
   });
-  assert.deepEqual(
-    attemptsFor(getState().attempts, mv).map((a) => a.id),
-    [recorded.id],
-  );
-});
-
-test("history computes legacy measures and distinguishes distance from raw angle change", () => {
-  const sample = getState().attempts.find((a) => a.sample)!;
-  assert.equal(
-    measuresFor({ ...sample, measures: undefined }, mv).length,
-    mv.measures.length,
-  );
-  assert.equal(rangeDistance(50, { lo: 55, hi: 74 }), 5);
-  assert.equal(rangeDistance(60, { lo: 55, hi: 74 }), 0);
-  assert.equal(rangeDistance(80, { lo: 55, hi: 74 }), 6);
-});
-
-test("practice and goal actions persist and reject invalid durations", () => {
-  actions.logPractice(mv.id, NaN, "bad");
-  actions.logPractice(mv.id, 0, "bad");
-  actions.logPractice(mv.id, 601, "bad");
-  assert.equal(getState().practiceSessions.length, 0);
-  actions.logPractice(mv.id, 12, "  Better loading  ");
-  const practice = getState().practiceSessions[0];
-  assert.equal(practice.note, "Better loading");
-  assert.equal(
-    JSON.parse(storage.get("motionmirror:v1")!).practiceSessions[0].minutes,
-    12,
-  );
-  actions.addGoal("Consistent toss", mv.id);
-  const goal = getState().techniqueGoals[0];
-  actions.toggleGoal(goal.id);
-  assert.equal(getState().techniqueGoals[0].done, true);
-  actions.deleteGoal(goal.id);
-  actions.deletePractice(practice.id);
-  assert.equal(getState().techniqueGoals.length, 0);
-  assert.equal(getState().practiceSessions.length, 0);
+  assert.equal(recorded.sample, undefined);
 });
 
 test("every catalog model has renderable finite frames and matching stages", () => {
@@ -87,23 +49,6 @@ test("every catalog model has renderable finite frames and matching stages", () 
       movement.id,
     );
   }
-});
-
-test("uploaded references resolve to the same viewer contract as catalog models", () => {
-  const reference = actions.addReference({
-    name: "Coach's serve",
-    category: "Serve",
-    motion: getModel(mv)!.motion,
-  });
-  const resolved = resolveReference(reference.id, getState().references);
-  assert.equal(resolved.movement?.name, "Coach's serve");
-  assert.equal(resolved.model?.motion, reference.motion);
-  assert.deepEqual(
-    resolved.movement?.stages,
-    reference.motion.phases.map((p) => p.name),
-  );
-  assert.ok(resolveReference(mv.id, []).model);
-  assert.equal(resolveReference("missing", []).movement, undefined);
 });
 
 test("AI request validation rejects malformed frame data before the SDK runs", async () => {

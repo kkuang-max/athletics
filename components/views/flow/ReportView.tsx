@@ -112,7 +112,6 @@ function Inner({ ctx, avatar, level }: { ctx: AttemptCtx; avatar: Avatar; level:
   return (
     <main className="flow-page">
       <Stepper current={5} hrefs={ctx.hrefs} />
-      <Link href={`/progress?movement=${encodeURIComponent(movement.id)}`} className="back-link">Visualize improvement &amp; plan practice</Link>
       <PageTitle title="Feedback report" lead="What we measured, how it compares with the research, and what to practise next." right={<span className="muted" style={{ fontSize: 13 }}>{metaLine(ctx)}</span>} />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 40, alignItems: "flex-start" }}>
         <section style={{ flex: "2.6 1 600px", minWidth: 0, display: "flex", flexDirection: "column", gap: 28 }}>
@@ -275,11 +274,6 @@ function Inner({ ctx, avatar, level }: { ctx: AttemptCtx; avatar: Avatar; level:
             <Link href={`/analyze/video?movement=${movement.id}`} className="btn btn-yellow">
               <IconUpload size={18} /> Record next attempt
             </Link>
-            {ctx.previous && (
-              <Link href={`/movements/${attempt.id}/progress`} className="btn btn-outline">
-                Compare with attempt {ctx.previous.number}
-              </Link>
-            )}
             <button type="button" className="btn btn-outline" onClick={() => window.print()}>
               <IconDownload size={18} /> Export PDF
             </button>

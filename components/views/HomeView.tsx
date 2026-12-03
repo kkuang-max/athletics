@@ -33,8 +33,8 @@ export function HomeView() {
         </h1>
         <p className="muted" style={{ margin: "8px 0 0", fontSize: 15 }}>
           {sorted.length
-            ? "Your latest report, what you're working on, and everything you've analysed."
-            : "See a movement on your own body model, practise one change, and track your progress across attempts."}
+            ? "Your latest report and everything you've analysed."
+            : "Upload a clip to see your movement measured, rebuilt in 3D, and compared with a model at your proportions."}
         </p>
       </div>
 
@@ -52,8 +52,6 @@ export function HomeView() {
               Upload a clip. Side-on, whole body, 60 fps works best.
             </span>
           </Link>
-          <FocusCard attempts={sorted} />
-          <Link href="/progress" className="btn btn-outline">Visualize my improvement</Link>
         </aside>
       </div>
 
@@ -147,63 +145,6 @@ function LatestCard({ a }: { a: Attempt }) {
           </g>
         )}
       </svg>
-    </div>
-  );
-}
-
-function FocusCard({ attempts }: { attempts: Attempt[] }) {
-  const s = useStore();
-  const latest = attempts[0];
-  const focus =
-    s.profile.focus ??
-    (() => {
-      const m = latest?.measures?.find((x) => x.status === "below" || x.status === "above");
-      return m && latest ? { movementId: latest.movementId ?? "", key: m.key, label: m.label, setAt: 0 } : undefined;
-    })();
-  if (!focus)
-    return (
-      <div className="soft-card" style={{ padding: 24, borderRadius: 28 }}>
-        <div className="eyebrow muted">CURRENT FOCUS</div>
-        <p style={{ fontSize: 15, margin: "8px 0 0" }}>Analyse a movement and set a focus from your progress page. It&apos;ll be tracked here across attempts.</p>
-      </div>
-    );
-  const series = attempts
-    .filter((a) => (a.movementId ?? "") === focus.movementId || (!focus.movementId && a === latest))
-    .map((a) => ({ a, m: a.measures?.find((x) => x.key === focus.key) }))
-    .filter((x) => x.m)
-    .slice(0, 4)
-    .reverse();
-  const last = series[series.length - 1]?.m;
-  const range = last?.range;
-  const max = Math.max(...series.map((x) => x.m!.value), range?.hi ?? 0, 1);
-  return (
-    <div className="soft-card" style={{ padding: 24, borderRadius: 28, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="eyebrow muted">{s.profile.focus ? "CURRENT FOCUS" : "SUGGESTED FOCUS"}</div>
-      <div style={{ fontSize: 17, fontWeight: 600 }}>
-        {last?.status === "below" ? "More" : last?.status === "above" ? "Less" : ""} {focus.label.toLowerCase()} {last ? `in the ${last.stage.toLowerCase()} stage` : ""}
-      </div>
-      {last && (
-        <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
-          <span className="e-n" style={{ fontSize: 44, lineHeight: 1 }}>
-            {last.value}°
-          </span>
-          <span className="muted" style={{ fontSize: 13 }}>
-            last measured{range ? ` · reported range ${range.lo}–${range.hi}°` : ""}
-          </span>
-        </div>
-      )}
-      {series.length > 0 && (
-        <div style={{ display: "flex", gap: 4, alignItems: "flex-end", height: 64 }} role="img" aria-label={`${focus.label} over your last ${series.length} attempts: ${series.map((x) => x.m!.value + "°").join(", ")}`}>
-          {series.map((x, i) => (
-            <div key={x.a.id} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-              <div style={{ width: "100%", height: Math.max(10, (x.m!.value / max) * 40), borderRadius: 8, background: i === series.length - 1 ? "var(--ink)" : "#E3E0EA" }} />
-              <span className="e-n" style={{ fontSize: 13 }}>
-                {x.m!.value}°
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
