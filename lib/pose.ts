@@ -199,10 +199,17 @@ type Crop = { cx: number; cy: number; size: number };
 const CROP_PX = 512;
 /** Frames a lost body is still searched for around its last position. */
 const TRACK_FRAMES = 20;
+/** Largest jump from the previous frame, in body lengths, still the same body. */
+const CONTINUITY_JUMP = 0.35;
 /** Zoomed tiles searched per call while the body is lost. */
 const TILES_PER_CALL = 3;
 
-export type AngleDetector = ((src: Src, hint?: number | null, opts?: { sweep?: boolean }) => Promise<AngleDetection | null>) & {
+export type AngleDetector = ((
+  src: Src,
+  hint?: number | null,
+  /** `consecutive`: frames follow each other closely (≤ 1/30 s), so each must match the last. */
+  opts?: { sweep?: boolean; consecutive?: boolean },
+) => Promise<AngleDetection | null>) & {
   reset: () => void;
 };
 
@@ -224,7 +231,7 @@ export type AngleDetector = ((src: Src, hint?: number | null, opts?: { sweep?: b
 export function createAngleDetector(): AngleDetector {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
-  let track: { crop: Crop; angle: number; lost: number } | null = null;
+  let track: { crop: Crop; angle: number; rawAngle: number; spin: number; img: LM[]; lost: number } | null = null;
   let tileCursor = 0;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -300,15 +307,55 @@ export function createAngleDetector(): AngleDetector {
     ...tileGrid(w, h, 0.25 * Math.min(w, h)),
   ];
 
-  const detect = async function detect(src: Src, hint: number | null = null, opts: { sweep?: boolean } = {}): Promise<AngleDetection | null> {
+  /**
+   * How far a candidate is from the previous frame's body, in body lengths
+   * (mean core-joint jump). A head-for-feet mix-up puts the shoulders where
+   * the hips were, about half a body length or more; real motion between
+   * consecutive frames is a small fraction of that.
+   */
+  const jumpFrom = (prev: LM[], cand: LM[], w: number, h: number) => {
+    const P = (l: LM) => [l.x * w, l.y * h];
+    const mid = (l: LM[], i: number, j: number) => [((l[i].x + l[j].x) / 2) * w, ((l[i].y + l[j].y) / 2) * h];
+    const bodyLen =
+      Math.hypot(mid(prev, 11, 12)[0] - mid(prev, 23, 24)[0], mid(prev, 11, 12)[1] - mid(prev, 23, 24)[1]) +
+      Math.hypot(mid(prev, 23, 24)[0] - mid(prev, 27, 28)[0], mid(prev, 23, 24)[1] - mid(prev, 27, 28)[1]);
+    if (bodyLen < 1) return 0;
+    let d = 0;
+    for (const i of CORE_LM) {
+      const [ax, ay] = P(prev[i]);
+      const [bx, by] = P(cand[i]);
+      d += Math.hypot(ax - bx, ay - by);
+    }
+    return d / CORE_LM.length / bodyLen;
+  };
+  /** Signed shortest turn from a to b, degrees. */
+  const turn = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;
+
+  const detect = async function detect(src: Src, hint: number | null = null, opts: { sweep?: boolean; consecutive?: boolean } = {}): Promise<AngleDetection | null> {
     const landmarker = await getLandmarker("IMAGE");
     const w = src instanceof HTMLVideoElement ? src.videoWidth : src instanceof HTMLImageElement ? src.naturalWidth : src.width;
     const h = src instanceof HTMLVideoElement ? src.videoHeight : src instanceof HTMLImageElement ? src.naturalHeight : src.height;
     if (!w || !h) return null;
     const full: Crop = { cx: w / 2, cy: h / 2, size: Math.hypot(w, h) };
-    const base = hint ?? track?.angle ?? null;
+
+    // Continuity with the previous frame (only for consecutive video frames,
+    // seen recently). A flip turn rotates the body ~20° a frame, so the
+    // rotation is predicted from its recent speed rather than repeated.
+    const recent = opts.consecutive && track && track.lost <= MAX_GUESS_GAP ? track : null;
+    const predicted = recent ? norm360(recent.rawAngle + recent.spin * (recent.lost + 1)) : null;
+    const base = predicted ?? hint ?? track?.angle ?? null;
+    // jump allowed grows with the frames missed since the last sighting
+    const maxJump = recent ? CONTINUITY_JUMP * (1 + 0.5 * recent.lost) : Infinity;
+    const jumpOf = (d: AngleDetection) => (recent ? jumpFrom(recent.img, d.img, w, h) : 0);
+    // visibility, minus a penalty for jumping away from the previous frame
+    const rank = (d: AngleDetection) => d.score - (recent ? Math.min(1.5, jumpOf(d)) : 0);
+    const consistent = (d: AngleDetection) => jumpOf(d) <= maxJump;
+
     let best: AngleDetection | null = null;
-    const good = () => !!best && best.score >= ACCEPT_SCORE;
+    const good = () => !!best && best.score >= ACCEPT_SCORE && consistent(best);
+    const consider = (d: AngleDetection | null) => {
+      if (d && (!best || rank(d) > rank(best))) best = d;
+    };
 
     const search = (crop: Crop, angles: number[]) => {
       const tried: number[] = [];
@@ -317,8 +364,7 @@ export function createAngleDetector(): AngleDetector {
         const a = norm360(a0);
         if (tried.some((t) => angDist(t, a) < 20)) continue;
         tried.push(a);
-        const d = detectAt(landmarker, src, w, h, a, crop);
-        if (d && (!best || d.score > best.score)) best = d;
+        consider(detectAt(landmarker, src, w, h, a, crop));
       }
     };
     const around = (a: number | null) => (a === null ? [0, 180, 90, 270] : [a, a + 180, a + 90, a - 90]);
@@ -344,21 +390,27 @@ export function createAngleDetector(): AngleDetector {
     }
 
     let found = best as AngleDetection | null;
+    // Nothing matches the previous frame: most often the model has fitted the
+    // body head-for-feet in the tuck. Better to leave the frame out (it gets
+    // filled in from its neighbours) than follow a mix-up into the next ones.
+    if (found && !consistent(found)) found = null;
     if (!found) {
       if (track) track.lost++;
       return null;
     }
     // 4. re-detect zoomed on the body and turned upright: the landmark model
     //    is most accurate on a large, upright body, so that version wins
-    //    unless it is clearly less certain.
+    //    unless it is clearly less certain or jumps further from the last frame.
     const up = norm360(Math.round(uprightAngle(found.img, w, h) / 15) * 15);
     const tight = cropAround(found.img, w, h);
     if (angDist(up, found.angle) >= 25 || tight.size < found.crop.size * 0.6) {
       const d = detectAt(landmarker, src, w, h, up, tight);
-      if (d && d.score >= found.score - 0.05) found = d;
+      if (d && consistent(d) && rank(d) >= rank(found) - 0.05) found = d;
     }
-    const angle = norm360(Math.round(uprightAngle(found.img, w, h) / 15) * 15);
-    track = { crop: cropAround(found.img, w, h), angle, lost: 0 };
+    const rawAngle = uprightAngle(found.img, w, h);
+    const spin = recent ? Math.max(-60, Math.min(60, turn(recent.rawAngle, rawAngle) / (recent.lost + 1))) : 0;
+    const angle = norm360(Math.round(rawAngle / 15) * 15);
+    track = { crop: cropAround(found.img, w, h), angle, rawAngle, spin: recent ? spin * 0.7 + recent.spin * 0.3 : 0, img: found.img, lost: 0 };
     return { ...found, angle };
   } as AngleDetector;
   detect.reset = () => {
@@ -524,7 +576,7 @@ export async function extractMotion(
     const t = Math.min(end, start + i / SAMPLE_FPS);
     await seek(video, t);
     // sweep the whole frame on the first frame so tracking starts right away
-    const d: AngleDetection | null = await detect(video, hint, { sweep: i === 0 });
+    const d: AngleDetection | null = await detect(video, hint, { sweep: i === 0, consecutive: true });
     if (d) {
       hint = d.angle;
       const xs = d.img.map((l) => l.x);
