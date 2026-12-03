@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { boneLengths, DEFAULT_CAMERA, type Avatar, type Camera } from "@/lib/skeleton";
+import { alignPelvis, boneLengths, DEFAULT_CAMERA, type Avatar, type Camera } from "@/lib/skeleton";
 import { duration, poseAt, retargetMotion } from "@/lib/motion";
 import { computeMeasures, type MeasureResult } from "@/lib/measures";
 import { rangeFor, SOURCES } from "@/lib/research";
@@ -127,7 +127,7 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
                 <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
                   <Stage camera={DEFAULT_CAMERA} onCamera={() => {}} avatarHeight={bl.height} height={250} fit={fit} ground={water ? "none" : "rings"} ariaLabel="Overlay: you as an orange skeleton over the dashed blue model" overlay={<span style={{ position: "absolute", left: 12, top: 10, fontSize: 12, fontWeight: 700 }}>Overlay</span>}>
                     <Figure pose={poseAt(model.poses, libMotion.fps, pb.t)} hand={model.hand} height={bl.height} variant="ghost" racquet={false} />
-                    {sync && you && attempt.motion && <Figure pose={poseAt(you.poses, attempt.motion.fps, stageTime(ctx, stage))} hand={you.hand} height={bl.height} variant="you" racquet={false} />}
+                    {sync && you && attempt.motion && <Figure pose={alignPelvis(poseAt(you.poses, attempt.motion.fps, stageTime(ctx, stage)), poseAt(model.poses, libMotion.fps, pb.t))} hand={you.hand} height={bl.height} variant="you" racquet={false} />}
                   </Stage>
                   <div style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 8 }}>

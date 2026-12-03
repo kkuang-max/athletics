@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { boneLengths, DEFAULT_CAMERA, type Avatar, type Camera } from "@/lib/skeleton";
+import { alignPelvis, boneLengths, DEFAULT_CAMERA, type Avatar, type Camera } from "@/lib/skeleton";
 import { poseAt, retargetMotion } from "@/lib/motion";
 import { actions, type Attempt } from "@/lib/store";
 import { computeMeasures, type MeasureResult } from "@/lib/measures";
@@ -13,7 +13,7 @@ import { formatDate, relativeDate } from "@/lib/resolve";
 import { getSportDef } from "@/lib/catalog";
 import { VERDICT_LABEL } from "@/lib/coach";
 import { PageTitle, RED } from "@/components/flow";
-import { Stage } from "@/components/Stage";
+import { Stage, fitFor } from "@/components/Stage";
 import { Figure } from "@/components/Figure";
 import { IconUpload } from "@/components/Icons";
 import { Loading, NotFound } from "../common";
@@ -81,6 +81,11 @@ function Inner({ ctx, prev, avatar }: { ctx: AttemptCtx; prev: Attempt; avatar: 
   const b = useMemo(() => (prev.motion ? retargetMotion(prev.motion, av, { matchHand: true }) : null), [prev.motion, av]);
   const tA = ctx.measures.find((m) => m.stage === keyStage)?.t ?? 0;
   const tB = before.find((m) => m.stage === keyStage)?.t ?? 0;
+  const poseA = a && attempt.motion ? poseAt(a.poses, attempt.motion.fps, tA) : null;
+  const poseB0 = b && prev.motion ? poseAt(b.poses, prev.motion.fps, tB) : null;
+  // two attempts overlaid at one stage: line the earlier one up on this one's hips
+  const poseB = poseB0 && poseA ? alignPelvis(poseB0, poseA) : poseB0;
+  const fit = fitFor([poseA, poseB].filter((p) => !!p), bl.height);
 
   // narrative
   const improved = rows.filter((r) => verdict(r).text === "Now in range");
@@ -118,6 +123,7 @@ function Inner({ ctx, prev, avatar }: { ctx: AttemptCtx; prev: Attempt; avatar: 
             onCamera={setCamera}
             avatarHeight={bl.height}
             height={510}
+            fit={fit}
             ariaLabel={`Attempt ${attempt.number} as an orange skeleton over attempt ${prev.number} dashed, at the ${keyStage} stage`}
             overlay={
               <div style={{ position: "absolute", left: 20, top: 18, display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
@@ -138,8 +144,8 @@ function Inner({ ctx, prev, avatar }: { ctx: AttemptCtx; prev: Attempt; avatar: 
               </div>
             }
           >
-            {b && prev.motion && <Figure pose={poseAt(b.poses, prev.motion.fps, tB)} hand={b.hand} height={bl.height} yaw={camera.yaw} variant="ghost" racquet={false} />}
-            {a && attempt.motion && <Figure pose={poseAt(a.poses, attempt.motion.fps, tA)} hand={a.hand} height={bl.height} yaw={camera.yaw} variant="you" racquet={false} />}
+            {b && poseB && <Figure pose={poseB} hand={b.hand} height={bl.height} yaw={camera.yaw} variant="ghost" racquet={false} />}
+            {a && poseA && <Figure pose={poseA} hand={a.hand} height={bl.height} yaw={camera.yaw} variant="you" racquet={false} />}
           </Stage>
         </div>
         <section style={{ flex: "1.6 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 20 }}>

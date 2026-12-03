@@ -9,7 +9,7 @@ import { duration, poseAt, retargetMotion } from "@/lib/motion";
 import { PageTitle, Stepper } from "@/components/flow";
 import { SkeletonOverlay } from "@/components/VideoSkeleton";
 import { Figure } from "@/components/Figure";
-import { Stage } from "@/components/Stage";
+import { Stage, fitFor } from "@/components/Stage";
 
 export function ProcessingView() {
   const job = useJob();
@@ -17,6 +17,7 @@ export function ProcessingView() {
   const [t, setT] = useState(0);
   const motion = job?.motion;
   const rt = useMemo(() => (motion ? retargetMotion(motion, s.avatar, { matchHand: false }) : null), [motion, s.avatar]);
+  const fit = useMemo(() => (rt ? fitFor(rt.poses, boneLengths(s.avatar).height) : undefined), [rt, s.avatar]);
   // loop the rebuilt movement once it exists
   useEffect(() => {
     if (!motion) return;
@@ -88,6 +89,7 @@ export function ProcessingView() {
               onCamera={() => {}}
               avatarHeight={bl.height}
               height={460}
+              fit={fit}
               ariaLabel="Movement rebuilt in 3D"
               overlay={
                 <span className="tag-dark" style={{ left: 12, top: 12 }}>

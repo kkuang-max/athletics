@@ -255,6 +255,19 @@ export function retargetPose(src: Pose, bl: BoneLengths, srcLeg: number): Pose {
   return out;
 }
 
+/**
+ * Move a pose so its pelvis sits over another pose's pelvis (horizontal and
+ * depth only, heights kept), for overlaying two motions that travel
+ * differently across the floor or pool.
+ */
+export function alignPelvis(p: Pose, to: Pose): Pose {
+  const a = pelvisOf(p);
+  const b = pelvisOf(to);
+  const dx = b[0] - a[0];
+  const dz = b[2] - a[2];
+  return p.map((v) => [v[0] + dx, v[1], v[2] + dz] as Vec3);
+}
+
 // ---------- angles ----------
 export type AngleKey = "elbow" | "shoulder" | "frontKnee" | "backKnee" | "trunk" | "offElbow";
 

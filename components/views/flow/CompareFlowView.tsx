@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { boneLengths, DEFAULT_CAMERA, type Avatar, type Camera } from "@/lib/skeleton";
+import { alignPelvis, boneLengths, DEFAULT_CAMERA, type Avatar, type Camera } from "@/lib/skeleton";
 import { duration, poseAt, retargetMotion } from "@/lib/motion";
 import { warpTime } from "@/lib/analysis";
 import { PageTitle, StageChips, Stepper, RED } from "@/components/flow";
@@ -119,7 +119,7 @@ function Inner({ ctx, avatar }: { ctx: AttemptCtx; avatar: Avatar }) {
               }
             >
               <Figure pose={modelPose} hand={model.hand} height={bl.height} yaw={camera.yaw} variant="ghost" implement={libMotion?.implement} />
-              {yourPose && <Figure pose={yourPose} hand={hand} height={bl.height} yaw={camera.yaw} variant="you" racquet={!!attempt.motion?.implement} highlight={hl ? jointFor(hl.key, hand) : null} />}
+              {yourPose && <Figure pose={alignPelvis(yourPose, modelPose)} hand={hand} height={bl.height} yaw={camera.yaw} variant="you" racquet={!!attempt.motion?.implement} highlight={hl ? jointFor(hl.key, hand) : null} />}
             </Stage>
           ) : (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
