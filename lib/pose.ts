@@ -16,6 +16,8 @@ const DU_PER_M = 150;
 const SAMPLE_FPS = 30;
 export const MAX_CLIP_SECONDS = 20;
 const LOW_CONF = 0.6;
+/** Longest run of missing frames (~0.3 s) still treated as a fair guess. */
+const MAX_GUESS_GAP = 9;
 
 // our joint -> MediaPipe landmark index (head/neck are derived)
 const MP: Record<number, number> = { 2: 12, 3: 11, 4: 14, 5: 13, 6: 16, 7: 15, 8: 24, 9: 23, 10: 26, 11: 25, 12: 28, 13: 27 };
@@ -147,6 +149,8 @@ export type AngleDetection = {
   /** Rotation (degrees, clockwise) the frame was turned to find the body. */
   angle: number;
   score: number;
+  /** Region of the frame the body was found in. */
+  crop: { cx: number; cy: number; size: number };
 };
 
 const norm360 = (a: number) => ((Math.round(a) % 360) + 360) % 360;
@@ -169,35 +173,61 @@ function uprightAngle(img: LM[], w: number, h: number): number {
   return norm360(-90 - phi);
 }
 
+type Src = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement;
+/** Square region of the source frame, in source pixels. */
+type Crop = { cx: number; cy: number; size: number };
+
+/** Canvas side for zoomed crops; the model works at 256px internally. */
+const CROP_PX = 512;
+/** Frames a lost body is still searched for around its last position. */
+const TRACK_FRAMES = 20;
+/** Zoomed tiles searched per call while the body is lost. */
+const TILES_PER_CALL = 3;
+
+export type AngleDetector = ((src: Src, hint?: number | null, opts?: { sweep?: boolean }) => Promise<AngleDetection | null>) & {
+  reset: () => void;
+};
+
 /**
- * Pose detection that works whatever way up the athlete is: upside down in a
- * flip turn or handstand, horizontal while swimming or diving, mid-somersault.
- * The pose model only reliably finds upright people, so the frame is rotated
- * (on a canvas) until the body is upright, detected there, and the landmarks
- * are rotated back. `hint` is the rotation that worked on the previous frame;
- * bodies rotate smoothly so it is usually right first time.
+ * Pose detection that works whatever way up the athlete is (upside down in a
+ * flip turn or handstand, horizontal while swimming, mid-somersault) and
+ * however small they are in the frame (a swimmer across the pool).
+ *
+ * - Rotation: the pose model only reliably finds upright people, so the frame
+ *   is rotated on a canvas until the body is upright, detected there, and the
+ *   landmarks are rotated back. The rotation follows the torso frame to frame.
+ * - Zoom: the model shrinks the whole frame to 256px, where a distant swimmer
+ *   is a few pixels tall. Once found, the body is followed with a zoomed crop
+ *   around its last position; while lost, zoomed tiles of the frame are
+ *   searched a few per frame until it reappears.
+ *
+ * Stateful: use one detector per pass through a clip, or call `reset()`.
  */
-export function createAngleDetector() {
+export function createAngleDetector(): AngleDetector {
   const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d", { willReadFrequently: false });
+  const ctx = canvas.getContext("2d");
+  let track: { crop: Crop; angle: number; lost: number } | null = null;
+  let tileCursor = 0;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const detectAt = (landmarker: any, src: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement, w: number, h: number, angle: number): AngleDetection | null => {
+  const detectAt = (landmarker: any, src: Src, w: number, h: number, angle: number, crop: Crop): AngleDetection | null => {
     if (!ctx || !w || !h) return null;
-    const diag = Math.hypot(w, h);
-    const k = Math.min(1, ROT_MAX / diag);
-    const S = Math.ceil(diag * k);
+    const S = Math.max(64, Math.ceil(Math.min(crop.size, crop.size >= Math.hypot(w, h) - 1 ? ROT_MAX : CROP_PX)));
     if (canvas.width !== S) {
       canvas.width = S;
       canvas.height = S;
     }
+    const zoom = S / crop.size;
     const th = (angle * Math.PI) / 180;
+    // canvas = S/2 + R(th) · zoom · (source − crop centre)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, S, S);
     ctx.translate(S / 2, S / 2);
     ctx.rotate(th);
-    ctx.drawImage(src, (-w * k) / 2, (-h * k) / 2, w * k, h * k);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-crop.cx, -crop.cy);
+    ctx.drawImage(src, 0, 0, w, h);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     const res = landmarker.detect(canvas);
@@ -207,58 +237,117 @@ export function createAngleDetector() {
     const c = Math.cos(-th);
     const s = Math.sin(-th);
     const img = rImg.map((l) => {
-      const qx = (l.x * S - S / 2) / k;
-      const qy = (l.y * S - S / 2) / k;
+      const qx = (l.x * S - S / 2) / zoom;
+      const qy = (l.y * S - S / 2) / zoom;
       return {
-        x: (c * qx - s * qy + w / 2) / w,
-        y: (s * qx + c * qy + h / 2) / h,
-        z: (l.z * S) / (k * w),
+        x: (c * qx - s * qy + crop.cx) / w,
+        y: (s * qx + c * qy + crop.cy) / h,
+        z: (l.z * S) / (zoom * w),
         visibility: l.visibility,
       };
     });
     const world = rWorld.map((l) => ({ x: c * l.x - s * l.y, y: s * l.x + c * l.y, z: l.z, visibility: l.visibility }));
-    return { img, world, angle: norm360(angle), score: scoreOf(rImg) };
+    return { img, world, angle: norm360(angle), score: scoreOf(rImg), crop };
   };
 
-  return async function detect(
-    src: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
-    hint: number | null = null,
-  ): Promise<AngleDetection | null> {
+  /** Square crop around a detected body, with room for it to move. */
+  const cropAround = (img: LM[], w: number, h: number, grow = 1): Crop => {
+    const idx = [0, ...CORE_LM];
+    const xs = idx.map((i) => img[i].x * w);
+    const ys = idx.map((i) => img[i].y * h);
+    const bw = Math.max(...xs) - Math.min(...xs);
+    const bh = Math.max(...ys) - Math.min(...ys);
+    const size = Math.min(Math.hypot(w, h), Math.max(0.18 * Math.min(w, h), Math.max(bw, bh) * 2.2 * grow));
+    return { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, size };
+  };
+
+  /** Overlapping zoomed tiles covering the frame, for finding a small, lost body. */
+  const tileGrid = (w: number, h: number, size: number): Crop[] => {
+    const step = size * 0.7;
+    const nx = Math.max(1, Math.ceil((w - size) / step) + 1);
+    const ny = Math.max(1, Math.ceil((h - size) / step) + 1);
+    const out: Crop[] = [];
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++)
+        out.push({
+          cx: nx === 1 ? w / 2 : size / 2 + ((w - size) * i) / (nx - 1),
+          cy: ny === 1 ? h / 2 : size / 2 + ((h - size) * j) / (ny - 1),
+          size,
+        });
+    return out;
+  };
+  // coarse tiles first, then fine ones for very distant bodies
+  const tilesFor = (w: number, h: number): Crop[] => [
+    ...tileGrid(w, h, Math.max(0.45 * Math.min(w, h), Math.max(w, h) / 4)),
+    ...tileGrid(w, h, 0.25 * Math.min(w, h)),
+  ];
+
+  const detect = async function detect(src: Src, hint: number | null = null, opts: { sweep?: boolean } = {}): Promise<AngleDetection | null> {
     const landmarker = await getLandmarker("IMAGE");
     const w = src instanceof HTMLVideoElement ? src.videoWidth : src instanceof HTMLImageElement ? src.naturalWidth : src.width;
     const h = src instanceof HTMLVideoElement ? src.videoHeight : src instanceof HTMLImageElement ? src.naturalHeight : src.height;
-    const tried: number[] = [];
+    if (!w || !h) return null;
+    const full: Crop = { cx: w / 2, cy: h / 2, size: Math.hypot(w, h) };
+    const base = hint ?? track?.angle ?? null;
     let best: AngleDetection | null = null;
-    const attempt = (a: number) => {
-      a = norm360(a);
-      if (tried.some((t) => angDist(t, a) < 20)) return;
-      tried.push(a);
-      const d = detectAt(landmarker, src, w, h, a);
-      if (d && (!best || d.score > best.score)) best = d;
-    };
     const good = () => !!best && best.score >= ACCEPT_SCORE;
 
-    const order = [...(hint !== null ? [hint] : []), 0, 180, 90, 270];
-    for (const a of order) {
-      attempt(a);
-      if (good()) break;
-    }
-    // Fine-tune to the body's actual tilt (e.g. 45° mid-somersault). The
-    // landmark model is most accurate on an upright body, so the upright
-    // version wins unless it is clearly less certain.
-    const found = best as AngleDetection | null;
-    if (found) {
-      const up = uprightAngle(found.img, w, h);
-      if (angDist(up, found.angle) >= 25) {
-        const a = norm360(Math.round(up / 15) * 15);
-        const d = tried.some((t) => angDist(t, a) < 20) ? null : detectAt(landmarker, src, w, h, a);
+    const search = (crop: Crop, angles: number[]) => {
+      const tried: number[] = [];
+      for (const a0 of angles) {
+        if (good()) return;
+        const a = norm360(a0);
+        if (tried.some((t) => angDist(t, a) < 20)) continue;
         tried.push(a);
-        if (d && d.score >= found.score - 0.05) best = d;
+        const d = detectAt(landmarker, src, w, h, a, crop);
+        if (d && (!best || d.score > best.score)) best = d;
+      }
+    };
+    const around = (a: number | null) => (a === null ? [0, 180, 90, 270] : [a, a + 180, a + 90, a - 90]);
+
+    // 1. follow the body with a zoomed crop around where it was last seen
+    if (track && track.lost <= TRACK_FRAMES) {
+      const grow = 1 + 0.08 * track.lost;
+      const crop = { ...track.crop, size: Math.min(full.size, track.crop.size * grow) };
+      search(crop, around(base));
+    }
+    // 2. the whole frame
+    if (!good()) search(full, [...(base !== null ? [base] : []), 0, 180, 90, 270]);
+    // 3. lost: sweep zoomed tiles, a few per call (or all of them when
+    //    `sweep`), flipping orientation each sweep
+    if (!best) {
+      const tiles = tilesFor(w, h);
+      const budget = opts.sweep ? tiles.length : TILES_PER_CALL;
+      for (let n = 0; n < budget && !best; n++, tileCursor++) {
+        const sweep = Math.floor(tileCursor / tiles.length);
+        const a = (base ?? 0) + (sweep % 2) * 180;
+        search(tiles[tileCursor % tiles.length], [a]);
       }
     }
-    const out = best as AngleDetection | null;
-    return out ? { ...out, angle: norm360(Math.round(uprightAngle(out.img, w, h) / 15) * 15) } : null;
+
+    let found = best as AngleDetection | null;
+    if (!found) {
+      if (track) track.lost++;
+      return null;
+    }
+    // 4. re-detect zoomed on the body and turned upright: the landmark model
+    //    is most accurate on a large, upright body, so that version wins
+    //    unless it is clearly less certain.
+    const up = norm360(Math.round(uprightAngle(found.img, w, h) / 15) * 15);
+    const tight = cropAround(found.img, w, h);
+    if (angDist(up, found.angle) >= 25 || tight.size < found.crop.size * 0.6) {
+      const d = detectAt(landmarker, src, w, h, up, tight);
+      if (d && d.score >= found.score - 0.05) found = d;
+    }
+    const angle = norm360(Math.round(uprightAngle(found.img, w, h) / 15) * 15);
+    track = { crop: cropAround(found.img, w, h), angle, lost: 0 };
+    return { ...found, angle };
+  } as AngleDetector;
+  detect.reset = () => {
+    track = null;
+    tileCursor = 0;
   };
+  return detect;
 }
 
 export function seek(video: HTMLVideoElement, t: number) {
@@ -398,14 +487,15 @@ export async function extractMotion(
     for (let t = start; t <= end; t += 0.5, n++) {
       if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
       await seek(video, t);
-      const d = await detect(video, hint);
+      // full zoomed sweep until the body is first found (capped: it's slow)
+      const d: AngleDetection | null = await detect(video, hint, { sweep: hits === 0 && n < 6 });
       if (d) {
         hits++;
-        if (n === 0 || hint === null) hint = d.angle;
+        if (hint === null) hint = d.angle;
       }
       opts.onProgress?.(0, "Looking for you in the video");
     }
-    if (hits / Math.max(1, n) < 0.3)
+    if (hits / Math.max(1, n) < 0.15)
       throw new FootageError(
         hits === 0
           ? "The body tracker couldn't find a person in this video (common with murky underwater footage or when the swimmer is very small in frame)."
@@ -413,13 +503,15 @@ export async function extractMotion(
       );
   }
 
+  detect.reset();
   const count = Math.max(2, Math.round((end - start) * SAMPLE_FPS) + 1);
   const raw: ({ pose: Pose; vis: number[]; height: number; screen: number[] } | null)[] = [];
   for (let i = 0; i < count; i++) {
     if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     const t = Math.min(end, start + i / SAMPLE_FPS);
     await seek(video, t);
-    const d = await detect(video, hint);
+    // sweep the whole frame on the first frame so tracking starts right away
+    const d: AngleDetection | null = await detect(video, hint, { sweep: i === 0 });
     if (d) {
       hint = d.angle;
       const xs = d.img.map((l) => l.x);
@@ -433,7 +525,9 @@ export async function extractMotion(
   }
 
   const found = raw.filter(Boolean).length;
-  if (found / count < 0.5)
+  // A body that's out of sight for part of the clip (under water, behind a
+  // lane rope) is fine: angles come from the frames where it was seen.
+  if (found / count < 0.2)
     throw new FootageError(
       found === 0
         ? "We couldn't find a person in this video. Make sure your whole body is visible and well lit."
@@ -460,7 +554,10 @@ export async function extractMotion(
     const b = raw[next ?? prev!]!;
     const k = prev !== undefined && next !== undefined ? (i - prev) / (next - prev) : 0;
     poses.push(a.pose.map((v, j) => [v[0] + (b.pose[j][0] - v[0]) * k, v[1] + (b.pose[j][1] - v[1]) * k, v[2] + (b.pose[j][2] - v[2]) * k]));
-    jointConf.push(new Array(JOINT_COUNT).fill(0.15));
+    // short gaps are a fair guess; long ones (or before the first / after the
+    // last sighting) are not, and get no confidence so nothing is measured there
+    const gap = prev !== undefined && next !== undefined ? next - prev - 1 : Infinity;
+    jointConf.push(new Array(JOINT_COUNT).fill(gap <= MAX_GUESS_GAP ? 0.15 : 0));
     screens.push(a.screen.map((v, j) => Math.round((v + (b.screen[j] - v) * k) * 10000) / 10000));
   }
   const smoothed = smooth(poses);
@@ -471,7 +568,12 @@ export async function extractMotion(
   const medianH = heights[Math.floor(heights.length / 2)];
   if (medianH < 0.3) issues.push("You're small in the frame. Moving the camera closer gives a more accurate reconstruction.");
   const missing = count - found;
-  if (missing > 0) issues.push(`You weren't detected in ${missing} of ${count} frames; those frames are interpolated.`);
+  if (missing > 0)
+    issues.push(
+      missing / count > 0.3
+        ? `You were out of sight (e.g. under water) in ${missing} of ${count} frames. Angles are only measured where you were seen.`
+        : `You weren't detected in ${missing} of ${count} frames; those frames are interpolated.`,
+    );
   const lowRanges = ranges(conf.map((c) => c < LOW_CONF));
   for (const [a, b] of lowRanges.slice(0, 3)) {
     let worst = PARTS[0];
@@ -509,7 +611,8 @@ export async function extractMotion(
   // time). The head is left out: it's often under water or tucked. Measures on
   // hidden limbs still carry their own low confidence.
   const PAIRS: [number, number][] = [[2, 3], [4, 5], [6, 7], [8, 9], [10, 11], [12, 13]];
-  const seen = jointConf.map((jc) => PAIRS.reduce((s, [r, l]) => s + Math.max(jc[r], jc[l]), 0) / PAIRS.length);
-  const seenMean = seen.reduce((s, c) => s + c, 0) / count;
+  // Judged on the frames where the body was found; coverage is gated above.
+  const seen = raw.flatMap((r) => (r ? [PAIRS.reduce((s, [a, b]) => s + Math.max(r.vis[a], r.vis[b]), 0) / PAIRS.length] : []));
+  const seenMean = seen.reduce((s, c) => s + c, 0) / (seen.length || 1);
   return { motion, confidence: Math.round(seenMean * 100) / 100, issues };
 }
