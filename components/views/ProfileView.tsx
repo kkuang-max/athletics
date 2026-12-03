@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { actions, useStore, type SportEntry } from "@/lib/store";
-import { SPORTS, getSportDef } from "@/lib/catalog";
+import { actions, useStore } from "@/lib/store";
 import { getLibraryMovement } from "@/lib/library";
 import {
   boneLengths,
@@ -21,32 +19,11 @@ import { Figure } from "@/components/Figure";
 import { IconRotate } from "@/components/Icons";
 import { Loading } from "./common";
 
-const LEVELS = [
-  "Beginner",
-  "Recreational",
-  "Intermediate",
-  "Advanced",
-  "Former competitor",
-  "Coach",
-];
-
 export function ProfileView() {
   const s = useStore();
   const router = useRouter();
-  const [adding, setAdding] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
   if (!s.hydrated) return <Loading />;
 
-  const sports: SportEntry[] = s.profile.sports;
-
-  const download = () => {
-    const blob = new Blob([actions.exportData()], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `motionmirror-data-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
 
   return (
     <main className="flow-page">
@@ -62,7 +39,7 @@ export function ProfileView() {
           Profile
         </h1>
         <p className="muted" style={{ margin: "8px 0 0", fontSize: 15 }}>
-          Your measurements, sports and privacy settings.
+          Your body measurements (3D models are built to them) and video storage.
         </p>
       </div>
       <div
@@ -84,141 +61,7 @@ export function ProfileView() {
         >
           <section>
             <h2 className="e-x" style={{ fontSize: 30, margin: "0 0 4px" }}>
-              Sports
-            </h2>
-            {sports.map((e) => {
-              const name = getSportDef(e.id)?.name ?? e.id;
-              return (
-                <div
-                  key={e.id}
-                  style={{
-                    padding: "14px 0",
-                    borderBottom: "1px solid var(--line)",
-                  }}
-                >
-                  <div
-                    style={{ display: "flex", alignItems: "center", gap: 12 }}
-                  >
-                    <span style={{ flex: 1, fontSize: 16, fontWeight: 500 }}>
-                      {name}
-                    </span>
-                    <span className="muted" style={{ fontSize: 14 }}>
-                      {e.level || "—"} ·{" "}
-                      {e.hand === "r" ? "Right-handed" : "Left-handed"}
-                    </span>
-                    <button
-                      type="button"
-                      className="pill"
-                      onClick={() => setEditing(editing === e.id ? null : e.id)}
-                      aria-expanded={editing === e.id}
-                    >
-                      {editing === e.id ? "Done" : "Edit"}
-                    </button>
-                  </div>
-                  {editing === e.id && (
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: 8,
-                        flexWrap: "wrap",
-                        marginTop: 10,
-                      }}
-                    >
-                      <label className="sr-only" htmlFor={`lvl-${e.id}`}>
-                        Level
-                      </label>
-                      <select
-                        id={`lvl-${e.id}`}
-                        className="input"
-                        value={e.level}
-                        onChange={(ev) =>
-                          actions.upsertSport({ ...e, level: ev.target.value })
-                        }
-                      >
-                        {LEVELS.map((l) => (
-                          <option key={l}>{l}</option>
-                        ))}
-                      </select>
-                      <label className="sr-only" htmlFor={`hand-${e.id}`}>
-                        Hand
-                      </label>
-                      <select
-                        id={`hand-${e.id}`}
-                        className="input"
-                        value={e.hand}
-                        onChange={(ev) =>
-                          actions.upsertSport({
-                            ...e,
-                            hand: ev.target.value as "r" | "l",
-                          })
-                        }
-                      >
-                        <option value="r">Right-handed</option>
-                        <option value="l">Left-handed</option>
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => actions.removeSport(e.id)}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            <div
-              style={{
-                display: "flex",
-                gap: 8,
-                marginTop: 14,
-                flexWrap: "wrap",
-              }}
-            >
-              <label className="sr-only" htmlFor="add-sport">
-                Add sport
-              </label>
-              <select
-                id="add-sport"
-                className="input"
-                value={adding}
-                onChange={(e) => setAdding(e.target.value)}
-                style={{ height: 44 }}
-              >
-                <option value="">Add a sport…</option>
-                {SPORTS.filter((x) => !sports.some((e) => e.id === x.id)).map(
-                  (x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ),
-                )}
-              </select>
-              <button
-                type="button"
-                className="pill"
-                style={{ height: 44 }}
-                disabled={!adding}
-                onClick={() => {
-                  if (!s.profile.sports.length)
-                    sports.forEach((e) => actions.upsertSport(e));
-                  actions.upsertSport({
-                    id: adding,
-                    level: "Recreational",
-                    hand: s.avatar.hand,
-                  });
-                  setAdding("");
-                }}
-              >
-                + Add sport
-              </button>
-            </div>
-          </section>
-
-          <section>
-            <h2 className="e-x" style={{ fontSize: 30, margin: "0 0 4px" }}>
-              Privacy &amp; data
+              Videos &amp; data
             </h2>
             <Toggle
               title="Keep original videos"
@@ -228,8 +71,7 @@ export function ProfileView() {
             />
             <p className="muted" style={{ fontSize: 13, lineHeight: 1.6 }}>
               Your history stays on this device. No training data is collected.
-              Share an individual report using Share with coach on its report
-              page.
+              Share an individual report from its report page.
             </p>
             <div
               style={{
@@ -239,14 +81,6 @@ export function ProfileView() {
                 marginTop: 16,
               }}
             >
-              <button
-                type="button"
-                className="pill"
-                onClick={download}
-                style={{ height: 44 }}
-              >
-                Download my data
-              </button>
               <button
                 type="button"
                 className="pill"
@@ -269,7 +103,7 @@ export function ProfileView() {
                 onClick={() => {
                   if (
                     confirm(
-                      "Delete everything — measurements, reports, videos, goals — from this device? This can't be undone.",
+                      "Delete everything — measurements, reports and videos — from this device? This can't be undone.",
                     )
                   ) {
                     actions.deleteAll();
@@ -283,24 +117,6 @@ export function ProfileView() {
           </section>
         </div>
       </div>
-
-      <section id="plan" className="soft-card">
-        <h2 className="e-x" style={{ fontSize: 30, margin: "0 0 8px" }}>
-          Your training workspace
-        </h2>
-        <p style={{ margin: 0, lineHeight: 1.6 }}>
-          All movement models, progress tracking and custom reference uploads
-          are available. AI feedback requires the server’s configured AI
-          service. There is no subscription or payment in this version.
-        </p>
-        <Link href="/progress" className="btn" style={{ marginTop: 16 }}>
-          Open my progress
-        </Link>
-      </section>
-      <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-        Have a clip of good technique from a coach?{" "}
-        <Link href="/explore/upload">Upload it as your own reference</Link>.
-      </p>
     </main>
   );
 }
@@ -395,7 +211,7 @@ export function BodyCard({
       }}
     >
       <div style={{ flex: "0 1 240px", minWidth: 200 }}>
-        <Stage
+        <Stage views={false}
           camera={camera}
           onCamera={setCamera}
           avatarHeight={bl.height}
