@@ -13,6 +13,24 @@ const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
 const WASM_PATH = "/mediapipe/wasm";
 const DU_PER_M = 150;
+
+// Segments used to relate image pixels to metres: shoulder–hip, hip–knee,
+// knee–ankle and upper arm on both sides (MediaPipe indices).
+const SCALE_SEGS: [number, number][] = [[11, 23], [12, 24], [23, 25], [24, 26], [25, 27], [26, 28], [11, 13], [12, 14]];
+
+/**
+ * Where the body is in the frame: hip midpoint in pixels, and pixels per metre
+ * from segment lengths in the image vs the (camera-aligned) world landmarks.
+ */
+function placement(world: LM[], img: LM[], w: number, h: number) {
+  let px = 0;
+  let m = 0;
+  for (const [a, b] of SCALE_SEGS) {
+    px += Math.hypot((img[a].x - img[b].x) * w, (img[a].y - img[b].y) * h);
+    m += Math.hypot(world[a].x - world[b].x, world[a].y - world[b].y);
+  }
+  return { hip: [((img[23].x + img[24].x) / 2) * w, ((img[23].y + img[24].y) / 2) * h] as [number, number], ppm: m > 1e-3 ? px / m : 0 };
+}
 const SAMPLE_FPS = 30;
 export const MAX_CLIP_SECONDS = 20;
 const LOW_CONF = 0.6;
@@ -410,11 +428,6 @@ function toPose(world: LM[], img: LM[]): { pose: Pose; vis: number[] } {
   pose[1] = [shMid[0] + (earMid[0] - shMid[0]) * 0.25, shMid[1] + (earMid[1] - shMid[1]) * 0.25, shMid[2] + (earMid[2] - shMid[2]) * 0.25];
   vis[0] = ((img[0].visibility ?? 0) + (img[7].visibility ?? 0) + (img[8].visibility ?? 0)) / 3;
   vis[1] = (vis[2] + vis[3]) / 2;
-  // rest on the floor: lowest joint (usually an ankle; the head or hands when
-  // inverted) at foot height
-  const low = Math.max(...pose.map((v) => v[1]));
-  const dy = FOOT_Y - low;
-  for (const v of pose) v[1] += dy;
   return { pose, vis };
 }
 
@@ -505,7 +518,7 @@ export async function extractMotion(
 
   detect.reset();
   const count = Math.max(2, Math.round((end - start) * SAMPLE_FPS) + 1);
-  const raw: ({ pose: Pose; vis: number[]; height: number; screen: number[] } | null)[] = [];
+  const raw: ({ pose: Pose; vis: number[]; height: number; screen: number[]; hip: [number, number]; ppm: number } | null)[] = [];
   for (let i = 0; i < count; i++) {
     if (opts.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
     const t = Math.min(end, start + i / SAMPLE_FPS);
@@ -518,7 +531,7 @@ export async function extractMotion(
       const ys = d.img.map((l) => l.y);
       // body size in frame, whatever its orientation
       const size = Math.max(Math.max(...ys) - Math.min(...ys), Math.max(...xs) - Math.min(...xs));
-      raw.push({ ...toPose(d.world, d.img), height: size, screen: toScreen(d.img) });
+      raw.push({ ...toPose(d.world, d.img), height: size, screen: toScreen(d.img), ...placement(d.world, d.img, video.videoWidth, video.videoHeight) });
     } else raw.push(null);
     opts.onFrame?.(i, count, raw[raw.length - 1]?.screen ?? null, video);
     opts.onProgress?.((i + 1) / count, "Detecting body landmarks");
@@ -533,6 +546,33 @@ export async function extractMotion(
         ? "We couldn't find a person in this video. Make sure your whole body is visible and well lit."
         : "We could only find you in a few frames. Keep your whole body in view for the entire movement.",
     );
+
+  // Put the body where it is in the frame. The 3D landmarks are always centred
+  // on the hips, so on their own the athlete never travels or leaves the
+  // ground. The hip path in the image, converted to metres with one clip-wide
+  // scale, restores the travel along the pool, the run-up, the jump height.
+  // (Assumes a camera that doesn't pan; depth travel isn't recovered.)
+  {
+    const seen = raw.filter((r): r is NonNullable<typeof r> => !!r);
+    const ppms = seen.map((r) => r.ppm).filter((v) => v > 0).sort((a, b) => a - b);
+    const ppm = ppms[Math.floor(ppms.length / 2)] || 0;
+    if (ppm > 0) {
+      const mx = seen.reduce((s, r) => s + r.hip[0], 0) / seen.length;
+      for (const r of seen) {
+        const dx = ((r.hip[0] - mx) / ppm) * DU_PER_M;
+        const dy = (r.hip[1] / ppm) * DU_PER_M;
+        for (const v of r.pose) {
+          v[0] += dx;
+          v[1] += dy;
+        }
+      }
+    }
+    // One floor for the whole clip: the lowest point the body reaches (robust
+    // to a few bad frames) rests at foot height, so jumps stay in the air.
+    const lows = seen.map((r) => Math.max(...r.pose.map((v) => v[1]))).sort((a, b) => a - b);
+    const floor = lows[Math.min(lows.length - 1, Math.floor(lows.length * 0.95))];
+    for (const r of seen) for (const v of r.pose) v[1] += FOOT_Y - floor;
+  }
 
   // fill gaps by interpolation
   opts.onProgress?.(1, "Reconstructing movement");

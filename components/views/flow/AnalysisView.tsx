@@ -7,7 +7,7 @@ import { poseAt, retargetMotion } from "@/lib/motion";
 import { sourcesFor } from "@/lib/research";
 import { MeasureRow, PageTitle, StageChips, Stepper } from "@/components/flow";
 import { VideoSkeleton, useStoredVideo } from "@/components/VideoSkeleton";
-import { Stage } from "@/components/Stage";
+import { Stage, fitFor } from "@/components/Stage";
 import { Figure } from "@/components/Figure";
 import { usePlayback, usePlayerKeys } from "@/components/usePlayback";
 import { Loading, NotFound } from "../common";
@@ -33,6 +33,8 @@ function Inner({ ctx, avatar, speed0 }: { ctx: NonNullable<ReturnType<typeof use
   const video = useStoredVideo(attempt.video?.key);
   const bl = boneLengths(avatar);
   const rt = useMemo(() => (attempt.motion ? retargetMotion(attempt.motion, avatar, { matchHand: false }) : null), [attempt.motion, avatar]);
+  // frame the whole path the athlete travels, not just where they are now
+  const fit = useMemo(() => (rt ? fitFor(rt.poses, bl.height) : undefined), [rt, bl.height]);
   const stage = stageAt(stages, pb.t);
   const atStage = measures.filter((m) => m.stage === stage);
   const hl = atStage.find((m) => m.status === "below" || m.status === "above") ?? atStage[0];
@@ -67,6 +69,7 @@ function Inner({ ctx, avatar, speed0 }: { ctx: NonNullable<ReturnType<typeof use
       onCamera={setCamera}
       avatarHeight={bl.height}
       height={500}
+      fit={fit}
       ariaLabel={`Your ${movement.name.toLowerCase()} rebuilt in 3D, ${stage} stage`}
       overlay={
         <>
